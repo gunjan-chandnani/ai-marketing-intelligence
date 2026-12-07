@@ -7,19 +7,17 @@ import {
   isoDate,
   manualDecisionSchema,
   METRICS,
-  rangeSchema,
   reviewSchema,
   type Decision as DecisionDto,
-  type Job as JobDto,
   type MetricKey,
   type PeriodValue,
   type Range,
   type Recommendation as RecommendationDto,
   type Scope,
 } from "@ami/shared";
-import { Decision, Job, Recommendation, type ClientDoc } from "../db/models.ts";
-import { addDays, todayIn } from "../domain/dates.ts";
-import { computeMetric } from "../domain/metrics.ts";
+import { Decision, Recommendation, type ClientDoc } from "../db/models.ts";
+import { addDays, diffDays, todayIn } from "../domain/dates.ts";
+import { computeMetric, coverage } from "../domain/metrics.ts";
 import { decisionPeriods, evaluateOutcome, MAX_REVIEW_DAYS, MIN_REVIEW_DAYS } from "../domain/outcomes.ts";
 import { ApiError, notFound, objectId, parse } from "../lib/http.ts";
 import { latestDataDate, loadRows } from "./data.ts";
@@ -48,6 +46,11 @@ const toDecision = (d: Doc, today: string): DecisionDto =>
     clientId: undefined,
   }) as unknown as DecisionDto;
 
+/** Coverage looks at the whole account: a paused campaign legitimately has no rows of its own. */
+async function accountCoverage(clientId: Id, range: Range) {
+  return coverage(await loadRows(clientId, range), diffDays(range.from, range.to) + 1);
+}
+
 async function measure(clientId: Id, scope: Scope, key: MetricKey, range: Range): Promise<PeriodValue> {
   const campaignId = scope.level === "campaign" ? scope.campaignId : undefined;
   const { value, sample } = computeMetric(key, await loadRows(clientId, range, campaignId));
@@ -70,36 +73,6 @@ async function prepare(client: ClientDoc, scope: Scope, key: MetricKey, startDat
 }
 
 export const advisorRouter = Router({ mergeParams: true });
-
-advisorRouter.post("/advisor/runs", async (req, res) => {
-  const payload = parse(rangeSchema, req.body ?? {});
-  try {
-    const job = await Job.create({
-      orgId: res.locals.auth.orgId,
-      clientId: res.locals.client._id,
-      type: "advisor",
-      payload,
-    });
-    res.status(202).json({ jobId: job.id });
-  } catch (error) {
-    if ((error as { code?: number }).code === 11000) {
-      throw new ApiError(409, "ALREADY_RUNNING", "An analysis is already running for this client");
-    }
-    throw error;
-  }
-});
-
-advisorRouter.get("/jobs/:id", async (req, res) => {
-  const job = await Job.findOne({ _id: objectId(req.params.id), clientId: res.locals.client._id }).lean();
-  if (!job) throw notFound();
-  const dto: JobDto = {
-    id: String(job._id),
-    status: job.status,
-    error: job.error ?? undefined,
-    result: job.result,
-  };
-  res.json(dto);
-});
 
 advisorRouter.get("/recommendations", async (req, res) => {
   const { status } = parse(
@@ -180,6 +153,9 @@ advisorRouter.post("/recommendations/:id/accept", async (req, res) => {
     baseline,
     startDate: input.startDate,
     reviewDate: input.reviewDate,
+  }).catch(async (error: unknown) => {
+    await Recommendation.updateOne({ _id: rec._id }, { status: "new" });
+    throw error;
   });
   res.status(201).json({ id: decision.id });
 });
@@ -243,6 +219,8 @@ advisorRouter.post("/decisions/:id/review", async (req, res) => {
     baseline: decision.baseline as PeriodValue,
     review,
     latestDataDate: await latestDataDate(client._id),
+    baselineCoverage: await accountCoverage(client._id, decision.baseline as PeriodValue),
+    reviewCoverage: await accountCoverage(client._id, period),
   });
   // An incomplete period is not closed: the user can import the missing data and review again.
   if (result.inconclusiveReason === "Data for the review period is incomplete") {

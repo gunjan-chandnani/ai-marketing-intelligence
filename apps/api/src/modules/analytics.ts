@@ -1,21 +1,16 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
-import { METRIC_KEYS, rangeSchema, type Breakdown, type FunnelStage, type MetricKey } from "@ami/shared";
+import { METRIC_KEYS, rangeSchema, type Breakdown, type PrimaryMetric } from "@ami/shared";
 import { addDays, diffDays, previousRange } from "../domain/dates.ts";
-import { compareMetric, computeAll, computeMetric } from "../domain/metrics.ts";
+import { compareMetric, computeAll, coverage, MIN_COVERAGE } from "../domain/metrics.ts";
+import { budgetPacing, channelPerformance, funnelStages, trendPoints } from "../domain/performance.ts";
 import { findProblems } from "../domain/rules.ts";
 import { parse } from "../lib/http.ts";
 import { loadCampaignData, loadRows, resolveRange } from "./data.ts";
 
 export const analyticsRouter = Router({ mergeParams: true });
 
-const MAX_DAYS = 731;
-
-async function rangeFor(req: Request, res: Response) {
-  const range = await resolveRange(res.locals.client, parse(rangeSchema, req.query));
-  if (diffDays(range.from, range.to) >= MAX_DAYS) range.from = addDays(range.to, -(MAX_DAYS - 1));
-  return range;
-}
+const rangeFor = (req: Request, res: Response) => resolveRange(res.locals.client, parse(rangeSchema, req.query));
 
 analyticsRouter.get("/summary", async (req, res) => {
   const range = await rangeFor(req, res);
@@ -24,27 +19,38 @@ analyticsRouter.get("/summary", async (req, res) => {
     loadRows(res.locals.client._id, range),
     loadRows(res.locals.client._id, previous),
   ]);
+  // A half-empty earlier period would make every total look like it jumped.
+  const comparable = coverage(before, diffDays(range.from, range.to) + 1) >= MIN_COVERAGE;
+  const monthRows = await loadRows(res.locals.client._id, { from: `${range.to.slice(0, 7)}-01`, to: range.to });
   res.json({
+    budget: budgetPacing(monthRows, res.locals.client.profile!.monthlyBudgetMinor, range.to),
     range,
     previous,
+    comparable,
     hasData: current.length > 0,
-    metrics: Object.fromEntries(METRIC_KEYS.map((k) => [k, compareMetric(k, current, before)])),
+    metrics: Object.fromEntries(METRIC_KEYS.map((k) => [k, compareMetric(k, current, comparable ? before : [])])),
   });
 });
 
 analyticsRouter.get("/trend", async (req, res) => {
   const { metric } = parse(z.object({ metric: z.enum(METRIC_KEYS).default("spend") }), req.query);
   const range = await rangeFor(req, res);
-  const rows = await loadRows(res.locals.client._id, range);
-  // Weekly points for long ranges, so the line stays readable.
-  const step = diffDays(range.from, range.to) > 92 ? 7 : 1;
-  const points = [];
-  for (let from = range.from; from <= range.to; from = addDays(from, step)) {
-    const to = addDays(from, step - 1);
-    const bucket = rows.filter((r) => r.date >= from && r.date <= to);
-    points.push({ date: from, value: computeMetric(metric, bucket).value });
-  }
-  res.json({ range, metric, grain: step === 1 ? "day" : "week", points });
+  const days = diffDays(range.from, range.to) + 1;
+  const previous = previousRange(range.from, range.to);
+  const [rows, before] = await Promise.all([
+    loadRows(res.locals.client._id, range),
+    loadRows(res.locals.client._id, previous),
+  ]);
+  const comparable = coverage(before, days) >= MIN_COVERAGE;
+  const step = days > 92 ? 7 : 1;
+  // Each earlier point sits exactly one period before its partner.
+  const earlier = before.map((r) => ({ ...r, date: addDays(r.date, days) }));
+  const past = trendPoints(metric, range, earlier, step);
+  const points = trendPoints(metric, range, rows, step).map((point, i) => ({
+    ...point,
+    previous: comparable ? past[i]!.value : null,
+  }));
+  res.json({ range, metric, grain: step === 1 ? "day" : "week", comparable, points });
 });
 
 analyticsRouter.get("/channels", async (req, res) => {
@@ -58,7 +64,8 @@ analyticsRouter.get("/channels", async (req, res) => {
     })
     .filter((c) => c !== null)
     .sort((a, b) => (b.metrics.spend.value ?? 0) - (a.metrics.spend.value ?? 0));
-  res.json({ range, channels: result });
+  const primary = res.locals.client.profile!.primaryMetric as PrimaryMetric;
+  res.json({ range, channels: result, performance: channelPerformance(campaigns, primary) });
 });
 
 analyticsRouter.get("/campaigns", async (req, res) => {
@@ -73,22 +80,12 @@ analyticsRouter.get("/campaigns", async (req, res) => {
 
 analyticsRouter.get("/funnel", async (req, res) => {
   const range = await rangeFor(req, res);
-  const rows = await loadRows(res.locals.client._id, range);
-  const keys: MetricKey[] = ["impressions", "clicks", "leads", "qualifiedLeads", "customers"];
-  let previous: number | null = null;
-  const stages: FunnelStage[] = [];
-  for (const key of keys) {
-    const { value } = computeMetric(key, rows);
-    if (value === null) continue; // stages the client doesn't track are left out
-    stages.push({ key, value, rateFromPrevious: previous ? value / previous : null });
-    previous = value;
-  }
-  res.json({ range, stages });
+  res.json({ range, stages: funnelStages(await loadRows(res.locals.client._id, range)) });
 });
 
 analyticsRouter.get("/findings", async (req, res) => {
   const range = await rangeFor(req, res);
   const { campaigns, previous } = await loadCampaignData(res.locals.client._id, range);
-  const primary = res.locals.client.profile!.primaryMetric as "cpl" | "cac" | "roas";
+  const primary = res.locals.client.profile!.primaryMetric as PrimaryMetric;
   res.json({ range, findings: findProblems(campaigns, primary, range, previous) });
 });

@@ -1,10 +1,24 @@
 import { Router } from "express";
-import { clientSchema, sourceSchema, type ClientSummary, type Source as SourceDto } from "@ami/shared";
+import { clientSchema, sourceSchema, type ClientSummary, type PrimaryMetric, type Source as SourceDto } from "@ami/shared";
 import { Client, Decision, Recommendation, Source, type ClientDoc } from "../db/models.ts";
-import { todayIn } from "../domain/dates.ts";
+import { addDays, previousRange, todayIn } from "../domain/dates.ts";
+import { compareMetric, computeMetric, coverage, MIN_COVERAGE } from "../domain/metrics.ts";
 import { notFound, objectId, parse } from "../lib/http.ts";
-import { latestDataDate } from "./data.ts";
+import { latestDataDate, loadRows } from "./data.ts";
 import { createSampleClient } from "./demo.ts";
+
+/** Latest 30 days of data against the 30 before, for the agency's portfolio view. */
+async function snapshot(client: ClientDoc, latest: string | null): Promise<ClientSummary["snapshot"]> {
+  if (!latest) return null;
+  const range = { from: addDays(latest, -29), to: latest };
+  const [rows, before] = await Promise.all([
+    loadRows(client._id, range),
+    loadRows(client._id, previousRange(range.from, range.to)),
+  ]);
+  const primary = client.profile!.primaryMetric as PrimaryMetric;
+  const compared = compareMetric(primary, rows, coverage(before, 30) >= MIN_COVERAGE ? before : []);
+  return { spend: computeMetric("spend", rows).value, primary: compared.value, primaryChangePct: compared.changePct };
+}
 
 async function summarise(client: ClientDoc): Promise<ClientSummary> {
   const [latest, openRecommendations, reviewsDue] = await Promise.all([
@@ -23,6 +37,7 @@ async function summarise(client: ClientDoc): Promise<ClientSummary> {
     spendIncludesTax: client.spendIncludesTax,
     profile: client.profile as ClientSummary["profile"],
     latestDataDate: latest,
+    snapshot: await snapshot(client, latest),
     openRecommendations,
     reviewsDue,
   };

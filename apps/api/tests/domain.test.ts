@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { Finding } from "@ami/shared";
 import { buildRecords, parseDate, parseNumber, readCsv, suggestMapping } from "../src/domain/csv.ts";
-import { containsFigure, validateRecommendations } from "../src/domain/evidence.ts";
+import { validateRecommendations } from "../src/domain/evidence.ts";
+import { containsFigure } from "../src/domain/figures.ts";
+import { budgetPacing, trendPoints } from "../src/domain/performance.ts";
 import { computeMetric, percentChange } from "../src/domain/metrics.ts";
 import { decisionPeriods, evaluateOutcome } from "../src/domain/outcomes.ts";
 import { findProblems, type CampaignData } from "../src/domain/rules.ts";
@@ -107,6 +109,7 @@ describe("evidence validator", () => {
     kind: "optimisation" as const,
     title: "Fix Diwali 2026",
     action: "Narrow the audience.",
+    steps: ["Check the audience."],
     reasoning: "It costs more than others.",
     effort: "low" as const,
     metricKey: "ctr" as const,
@@ -116,7 +119,7 @@ describe("evidence validator", () => {
   const check = (item: Partial<typeof base> | { kind: "experiment" }) =>
     validateRecommendations(
       { recommendations: [{ ...base, ...item }], dataGaps: [] },
-      { findings: [finding], sources, primary: "cpl", campaignNames: ["Diwali 2026"] },
+      { findings: [finding], evidence: sources, campaignNames: ["Diwali 2026"] },
     );
 
   it("accepts supported advice and takes metric, strength and money from the backend", () => {
@@ -130,6 +133,7 @@ describe("evidence validator", () => {
     ["invented finding", { findingRef: "F9" }],
     ["no support at all", { evidenceRefs: [] }],
     ["optimisation on a source only", { findingRef: null, evidenceRefs: ["S1"] }],
+    ["a figure in a step", { steps: ["Cut the bid by 15."] }],
     ["a typed percentage", { reasoning: "This will lift leads by 20%." }],
     ["a typed figure in a hypothesis", { hypotheses: ["Cost is ₹400."] }],
   ])("rejects %s", (_label, change) => {
@@ -142,8 +146,27 @@ describe("evidence validator", () => {
     expect(check({ kind: "experiment", findingRef: null, evidenceRefs: ["S1"] } as never).accepted).toHaveLength(1);
   });
 
-  it("does not treat industry terms as figures", () => {
-    expect(containsFigure("Check GA4 for B2B visitors", [])).toBe(false);
+  it.each([
+    "Leads rose 20%",
+    "Spend ₹ more",
+    "Costs two lakh",
+    "This could double enquiries",
+    "Cost is Rs. high",
+    "It is five times costlier",
+    "Costs २०० a day",
+    "Save thirty percent",
+  ])("sees a figure in %j", (text) => {
+    expect(containsFigure(text)).toBe(true);
+  });
+
+  it.each([
+    "Check GA4 for B2B visitors",
+    "Show 2 and 3 BHK layouts",
+    "Double-check the tracking",
+    "Offer one clear next step",
+    "Call back around the clock",
+  ])("accepts %j", (text) => {
+    expect(containsFigure(text)).toBe(false);
   });
 });
 
@@ -204,5 +227,23 @@ describe("csv", () => {
     expect(parseNumber("₹1,00,000")).toBe(100_000);
     expect(parseNumber("")).toBeNull();
     expect(parseNumber("-5")).toBeUndefined();
+  });
+});
+
+describe("performance", () => {
+  const rows = Array.from({ length: 10 }, (_, i) => ({
+    date: `2026-11-${String(i + 1).padStart(2, "0")}`,
+    spendMinor: 100,
+    leads: 1,
+  }));
+
+  it("paces spend only when the month so far is covered", () => {
+    expect(budgetPacing(rows, 6000, "2026-11-10")).toMatchObject({ spentMinor: 1000, daysInMonth: 30, pace: 0.5 });
+    expect(budgetPacing(rows.slice(5), 6000, "2026-11-10")).toBeNull();
+    expect(budgetPacing(rows, null, "2026-11-10")).toBeNull();
+  });
+
+  it("drops leftover days so every weekly point is a whole week", () => {
+    expect(trendPoints("leads", { from: "2026-11-01", to: "2026-11-10" }, rows, 7)).toEqual([{ date: "2026-11-04", value: 7 }]);
   });
 });

@@ -1,134 +1,97 @@
-import type { Id } from "../db/models.ts";
-import { Types } from "mongoose";
-import { formatDate, type Evidence, type PrimaryMetric } from "@ami/shared";
-import { AdvisorError, costUsd, PROMPT_VERSION, type Advisor, type AdvisorResult } from "../ai/advisor.ts";
-import { config } from "../config.ts";
-import { AiRun, Client, Decision, Recommendation, Source, type ClientDoc } from "../db/models.ts";
-import { validateRecommendations } from "../domain/evidence.ts";
-import { findProblems } from "../domain/rules.ts";
-import { loadCampaignData, resolveRange } from "./data.ts";
+import { formatDate, METRICS } from "@ami/shared";
+import type { Generator } from "../ai/claude.ts";
+import { ADVISOR_PROMPT } from "../ai/prompts.ts";
+import { ruleAdvice } from "../ai/rules.ts";
+import { Client, Decision, Recommendation, type ClientDoc } from "../db/models.ts";
+import { advisorOutputSchema, validateRecommendations } from "../domain/evidence.ts";
+import { runTask, type JobRef } from "./ai-task.ts";
+import { buildContext, promptData } from "./context.ts";
 
-export async function monthlyAiSpend(orgId: Id): Promise<number> {
-  const start = new Date();
-  start.setUTCDate(1);
-  start.setUTCHours(0, 0, 0, 0);
-  const [total] = await AiRun.aggregate<{ spent: number }>([
-    { $match: { orgId: new Types.ObjectId(String(orgId)), createdAt: { $gte: start } } },
-    { $group: { _id: null, spent: { $sum: "$costUsd" } } },
-  ]);
-  return total?.spent ?? 0;
-}
+/** Dismissed advice about the same campaign and problem stays away this long. */
+const DISMISS_DAYS = 30;
 
-export async function runAdvisor(
-  advisor: Advisor,
-  job: { orgId: Id; clientId: Id; _id: unknown },
-  input: { from?: string; to?: string },
-) {
+export async function runAdvisor(generator: Generator | null, job: JobRef, input: { from?: string; to?: string }) {
   const client = (await Client.findById(job.clientId).lean()) as unknown as ClientDoc;
-  const range = await resolveRange(client, input);
-  const { campaigns, previous } = await loadCampaignData(client._id, range);
-  const primary = client.profile!.primaryMetric as PrimaryMetric;
+  const context = await buildContext(client, input);
+  const [active, reviewed, dismissed] = await Promise.all([
+    Decision.find({ clientId: client._id, status: "active" }).lean(),
+    Decision.find({ clientId: client._id, status: "reviewed" }).sort({ updatedAt: -1 }).limit(10).lean(),
+    Recommendation.find({
+      clientId: client._id,
+      status: "dismissed",
+      updatedAt: { $gte: new Date(Date.now() - DISMISS_DAYS * 86_400_000) },
+    })
+      .sort({ updatedAt: -1 })
+      .limit(30)
+      .lean(),
+  ]);
 
-  // Don't re-advise on a campaign that already has a decision in progress.
-  const active = await Decision.find({ clientId: client._id, status: "active" }).lean();
   const busy = new Set(active.map((d) => d.scope?.campaignId).filter(Boolean));
-  const findings = findProblems(campaigns, primary, range, previous).filter(
-    (f) => !busy.has(f.scope.campaignId),
+  const refused = new Set(dismissed.map((d) => `${d.scope?.campaignId}|${d.rule}`));
+  const findings = context.findings.filter(
+    (f) => !busy.has(f.scope.campaignId) && !refused.has(`${f.scope.campaignId}|${f.rule}`),
   );
 
-  const stored = await Source.find({ clientId: client._id }).sort({ statedOn: -1 }).limit(20).lean();
-  const sources: Evidence[] = stored.map((s, i) => ({
-    ref: `S${i + 1}`,
-    type: "sourced",
-    statement: `${s.title}: “${s.quote}”`,
-    url: s.url ?? undefined,
-    statedBy: s.statedBy || (s.kind === "web" ? "Web page" : "Client"),
-    statedOn: s.statedOn!,
-  }));
-
   const dataGaps: string[] = [];
-  if (!campaigns.some((c) => c.current.length)) {
-    dataGaps.push(`No campaign data between ${formatDate(range.from)} and ${formatDate(range.to)}.`);
+  if (!context.hasData) {
+    dataGaps.push(`No campaign data between ${formatDate(context.range.from)} and ${formatDate(context.range.to)}.`);
   } else if (!findings.length) {
-    dataGaps.push("No campaign crossed a problem threshold with enough data to judge it.");
+    dataGaps.push("No campaign needs new advice: none crossed a threshold that isn't already being tested or dismissed.");
   }
-  // Without any measured or sourced support there is nothing to advise on, and no reason to pay for a call.
-  if (!findings.length && !(sources.length && advisor.kind === "ai")) {
-    return { created: 0, rejected: 0, generatedBy: advisor.kind, dataGaps };
-  }
-
-  const reviewed = await Decision.find({ clientId: client._id, status: "reviewed" })
-    .sort({ updatedAt: -1 })
-    .limit(10)
-    .lean();
-  const request = {
-    primaryMetric: primary,
-    profile: client.profile as Record<string, unknown>,
-    findings,
-    sources,
-    pastDecisions: reviewed.map((d) => ({
-      title: d.title!,
-      verdict: d.outcome?.verdict as string,
-      notes: d.outcome?.notes as string,
-    })),
-  };
-  const context = { findings, sources, primary, campaignNames: campaigns.map((c) => c.name) };
-
-  const log = (usage: AdvisorResult["usage"], status: string, detail = "") =>
-    usage &&
-    AiRun.create({
-      orgId: job.orgId,
-      clientId: client._id,
-      task: "advisor",
-      promptVersion: PROMPT_VERSION,
-      ...usage,
-      costUsd: costUsd(usage.model, usage.inputTokens, usage.outputTokens),
-      status,
-      detail: detail.slice(0, 500),
-    });
-
-  const attempt = async (feedback?: string[]) => {
-    if (advisor.kind === "ai" && (await monthlyAiSpend(job.orgId)) >= config.AI_MONTHLY_BUDGET_USD) {
-      throw new AdvisorError("This month's AI budget has been used up");
-    }
-    try {
-      const result = await advisor.run({ ...request, feedback });
-      const validated = validateRecommendations(result.output, context);
-      await log(
-        result.usage,
-        validated.rejected.length ? "partly_rejected" : "ok",
-        validated.rejected.map((r) => r.reason).join("; "),
-      );
-      return { ...validated, dataGaps: result.output.dataGaps };
-    } catch (error) {
-      if (error instanceof AdvisorError) await log(error.usage, "failed", error.message);
-      throw error;
-    }
-  };
-
-  let result = await attempt();
-  // One retry, only when the checks threw out everything.
-  if (!result.accepted.length && result.rejected.length) {
-    result = await attempt([...new Set(result.rejected.map((r) => r.reason))]);
+  // With nothing detected and nothing the client has told us, there is no reason to pay for a call.
+  if (!findings.length && !(generator && context.statements.length)) {
+    return { created: 0, rejected: 0, generatedBy: generator ? "ai" : "rules", dataGaps };
   }
 
-  if (result.accepted.length) {
+  const result = await runTask({
+    generator,
+    job,
+    name: "advisor",
+    system: ADVISOR_PROMPT,
+    data: {
+      ...promptData({ ...context, findings }),
+      pastDecisions: reviewed.map((d) => ({
+        title: d.title,
+        metric: METRICS[d.metricKey as keyof typeof METRICS].label,
+        verdict: d.outcome?.verdict as string,
+        notes: d.outcome?.notes as string,
+      })),
+      activeDecisions: active.map((d) => ({ title: d.title, campaign: d.scope?.campaignName as string })),
+      dismissed: dismissed.map((d) => ({
+        title: d.title,
+        campaign: d.scope?.campaignName as string,
+        reason: d.dismissReason,
+      })),
+    },
+    schema: advisorOutputSchema,
+    fallback: () => ruleAdvice(findings),
+    check: (output) => {
+      const { accepted, rejected } = validateRecommendations(output, {
+        findings,
+        evidence: [...context.measured, ...context.sourced],
+        campaignNames: context.allowedNames,
+      });
+      return { value: accepted, accepted: accepted.length, rejected };
+    },
+  });
+
+  if (result.value.length) {
     await Recommendation.updateMany({ clientId: client._id, status: "new" }, { status: "superseded" });
     await Recommendation.insertMany(
-      result.accepted.map((r, rank) => ({
+      result.value.map((r, rank) => ({
         ...r,
         rank,
         runId: job._id,
         orgId: job.orgId,
         clientId: client._id,
-        generatedBy: advisor.kind,
+        generatedBy: result.generatedBy,
       })),
     );
   }
   return {
-    created: result.accepted.length,
+    created: result.value.length,
     rejected: result.rejected.length,
-    generatedBy: advisor.kind,
-    dataGaps: [...dataGaps, ...result.dataGaps],
+    generatedBy: result.generatedBy,
+    dataGaps: [...dataGaps, ...result.output.dataGaps],
   };
 }

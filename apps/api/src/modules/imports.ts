@@ -2,9 +2,39 @@ import type { Id } from "../db/models.ts";
 import { Router } from "express";
 import { importMappingSchema, importUploadSchema } from "@ami/shared";
 import { Campaign, Import, MetricDaily } from "../db/models.ts";
-import { buildRecords, readCsv, suggestMapping, type ImportRecord } from "../domain/csv.ts";
+import { buildRecords, normalise, readCsv, suggestMapping, type ImportRecord } from "../domain/csv.ts";
 import { computeAll } from "../domain/metrics.ts";
 import { ApiError, notFound, objectId, parse } from "../lib/http.ts";
+
+/**
+ * Finds the stored campaign a row belongs to. A file may identify campaigns by ID or only by name,
+ * and the same campaign must be recognised either way, or its spend would be counted twice.
+ */
+async function resolveCampaign(orgId: Id, clientId: Id, record: ImportRecord) {
+  const { channel, externalId, name } = record;
+  const nameKey = normalise(name).slice(0, 200);
+  let campaign;
+  if (externalId) {
+    campaign =
+      (await Campaign.findOne({ clientId, channel, externalId })) ??
+      (await Campaign.findOne({ clientId, channel, nameKey, externalId: null }));
+  } else {
+    const matches = await Campaign.find({ clientId, channel, nameKey }).limit(2);
+    if (matches.length > 1) {
+      throw new ApiError(
+        400,
+        "AMBIGUOUS_CAMPAIGN",
+        `Several campaigns are named "${name}". Map the campaign ID column so they can be told apart.`,
+      );
+    }
+    campaign = matches[0];
+  }
+  if (!campaign) {
+    return Campaign.create({ orgId, clientId, channel, name, nameKey, externalId, key: externalId ?? nameKey });
+  }
+  campaign.set({ name, nameKey, ...(externalId ? { externalId, key: externalId } : {}) });
+  return campaign.save();
+}
 
 /**
  * Upsert by campaign and day, setting only the mapped columns. Re-importing a file changes nothing,
@@ -14,13 +44,7 @@ export async function saveRecords(orgId: Id, clientId: Id, records: ImportRecord
   const campaigns = new Map<string, string>();
   for (const record of records) {
     const key = JSON.stringify([record.channel, record.key]);
-    if (campaigns.has(key)) continue;
-    const campaign = await Campaign.findOneAndUpdate(
-      { clientId, channel: record.channel, key: record.key },
-      { $set: { name: record.name }, $setOnInsert: { orgId } },
-      { upsert: true, returnDocument: "after" },
-    );
-    campaigns.set(key, campaign!.id);
+    if (!campaigns.has(key)) campaigns.set(key, (await resolveCampaign(orgId, clientId, record)).id);
   }
   for (let i = 0; i < records.length; i += 1000) {
     await MetricDaily.bulkWrite(
@@ -97,7 +121,22 @@ importsRouter.post("/:id/preview", async (req, res) => {
   const { records, errors, errorCount, rowCount } = buildRecords(upload.rawCsv!, options);
   const dates = records.map((r) => r.date).sort();
   const totals = computeAll(records.map((r) => r.values));
+  const existing = await Campaign.find({ clientId: res.locals.client._id }).select("name nameKey channel").lean();
+  const clashes = new Set(
+    records
+      .filter((r) => {
+        const same = existing.filter((c) => c.nameKey === normalise(r.name));
+        return same.length > 0 && !same.some((c) => c.channel === r.channel);
+      })
+      .map((r) => r.name),
+  );
+  const warnings = clashes.size
+    ? [
+        `Already imported under a different channel: ${[...clashes].slice(0, 5).join(", ")}. Importing would count these separately, so check the channel setting.`,
+      ]
+    : [];
   res.json({
+    warnings,
     rowCount,
     savedDays: records.length,
     campaigns: new Set(records.map((r) => `${r.channel}/${r.key}`)).size,

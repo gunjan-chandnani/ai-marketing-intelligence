@@ -66,7 +66,10 @@ const importSchema = new Schema(
 );
 importSchema.index({ clientId: 1, createdAt: -1 });
 
-const campaignSchema = new Schema({ ...tenant, channel: String, name: String, key: String }, options);
+const campaignSchema = new Schema(
+  { ...tenant, channel: String, name: String, key: String, nameKey: String, externalId: String },
+  options,
+);
 campaignSchema.index({ clientId: 1, channel: 1, key: 1 }, { unique: true });
 
 const metricDailySchema = new Schema({
@@ -93,6 +96,8 @@ const recommendationSchema = new Schema(
     kind: String,
     title: String,
     action: String,
+    steps: [String],
+    rule: String,
     reasoning: String,
     effort: String,
     scope: Schema.Types.Mixed,
@@ -129,6 +134,16 @@ const decisionSchema = new Schema(
   options,
 );
 decisionSchema.index({ clientId: 1, status: 1, reviewDate: 1 });
+
+const personaSchema = new Schema({ ...tenant, generatedBy: String, content: Schema.Types.Mixed }, options);
+personaSchema.index({ clientId: 1 });
+
+// `data` is a frozen snapshot, so a report never changes after it has been shared.
+const reportSchema = new Schema(
+  { ...tenant, title: String, from: String, to: String, generatedBy: String, data: Schema.Types.Mixed },
+  options,
+);
+reportSchema.index({ clientId: 1, createdAt: -1 });
 
 const jobSchema = new Schema(
   {
@@ -176,6 +191,8 @@ export const MetricDaily = model("MetricDaily", metricDailySchema, "metricDaily"
 export const Recommendation = model("Recommendation", recommendationSchema);
 export const Decision = model("Decision", decisionSchema);
 export const Job = model("Job", jobSchema);
+export const Persona = model("Persona", personaSchema);
+export const Report = model("Report", reportSchema);
 export const AiRun = model("AiRun", aiRunSchema);
 
 /** An ObjectId, or its string form from a session. */
@@ -183,5 +200,5 @@ export type Id = Types.ObjectId | string;
 export type ClientDoc = InferSchemaType<typeof clientSchema> & { _id: Types.ObjectId };
 export const allModels = [
   User, Organization, Membership, Client, Source, Import, Campaign, MetricDaily,
-  Recommendation, Decision, Job, AiRun,
+  Recommendation, Decision, Job, AiRun, Persona, Report,
 ];

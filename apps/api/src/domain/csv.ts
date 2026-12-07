@@ -55,7 +55,7 @@ const COLUMN_TO_FIELD: Partial<Record<ImportField, Field>> = {
   revenue: "revenueMinor",
 };
 
-const normalise = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+export const normalise = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
 
 export function readCsv(text: string): { headers: string[]; rows: string[][] } {
   const all = parse(text, {
@@ -106,6 +106,8 @@ export function parseNumber(value: string): number | null | undefined {
 export interface ImportRecord {
   channel: Channel;
   key: string;
+  /** Platform campaign ID, when the file has one. */
+  externalId?: string;
   name: string;
   date: string;
   values: MetricRow;
@@ -159,7 +161,7 @@ export function buildRecords(text: string, options: ImportMapping) {
     const recordKey = JSON.stringify([channel, key, date]);
     const existing = records.get(recordKey);
     if (!existing) {
-      records.set(recordKey, { channel, key, name, date, values });
+      records.set(recordKey, { channel, key, externalId: id.slice(0, 200) || undefined, name, date, values });
       return;
     }
     // Several rows for one campaign and day (for example ad-level exports) are added together.

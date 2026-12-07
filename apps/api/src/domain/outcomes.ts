@@ -1,6 +1,6 @@
 import type { MetricKey, PeriodValue, Verdict } from "@ami/shared";
 import { addDays, diffDays } from "./dates.ts";
-import { MIN_SAMPLE, percentChange } from "./metrics.ts";
+import { MIN_COVERAGE, MIN_SAMPLE, percentChange } from "./metrics.ts";
 
 export const MIN_REVIEW_DAYS = 7;
 export const MAX_REVIEW_DAYS = 90;
@@ -27,6 +27,9 @@ export interface OutcomeInput {
   baseline: PeriodValue;
   review: PeriodValue;
   latestDataDate: string | null;
+  /** Share of days in each period that have any data. */
+  baselineCoverage?: number;
+  reviewCoverage?: number;
 }
 
 export function evaluateOutcome(input: OutcomeInput): {
@@ -43,6 +46,8 @@ export function evaluateOutcome(input: OutcomeInput): {
   });
 
   if (!latestDataDate || latestDataDate < review.to) return inconclusive("Data for the review period is incomplete");
+  if ((input.baselineCoverage ?? 1) < MIN_COVERAGE) return inconclusive("Data is missing for part of the baseline period");
+  if ((input.reviewCoverage ?? 1) < MIN_COVERAGE) return inconclusive("Data is missing for part of the review period");
   if (baseline.value === null) return inconclusive("There is no baseline value to compare with");
   if (review.value === null) return inconclusive("The metric cannot be calculated for the review period");
   const minimum = MIN_SAMPLE[metricKey];

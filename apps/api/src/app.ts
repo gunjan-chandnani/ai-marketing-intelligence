@@ -7,12 +7,15 @@ import mongoose from "mongoose";
 import { config } from "./config.ts";
 import { ApiError, notFound } from "./lib/http.ts";
 import { requireAuth, requireClient } from "./middleware/auth.ts";
-import { monthlyAiSpend } from "./modules/advisor-run.ts";
+import { monthlyAiSpend } from "./modules/ai-task.ts";
 import { analyticsRouter } from "./modules/analytics.ts";
 import { authRouter } from "./modules/auth.ts";
 import { clientRouter, clientsRouter } from "./modules/clients.ts";
 import { advisorRouter } from "./modules/decisions.ts";
 import { importsRouter } from "./modules/imports.ts";
+import { jobsRouter } from "./modules/jobs.ts";
+import { personasRouter } from "./modules/personas.ts";
+import { reportsRouter } from "./modules/reports.ts";
 
 export function createApp({ aiEnabled }: { aiEnabled: boolean }) {
   const app = express();
@@ -59,7 +62,10 @@ export function createApp({ aiEnabled }: { aiEnabled: boolean }) {
   client.use("/", clientRouter);
   client.use("/imports", importsRouter);
   client.use("/analytics", analyticsRouter);
+  client.use("/", jobsRouter);
   client.use("/", advisorRouter);
+  client.use("/personas", personasRouter);
+  client.use("/reports", reportsRouter);
   api.use("/clients/:clientId", client);
 
   api.use(() => {

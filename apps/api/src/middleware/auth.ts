@@ -35,6 +35,7 @@ export const requireClient: RequestHandler = async (req, res, next) => {
   const client = await Client.findOne({
     _id: objectId(req.params.clientId),
     orgId: res.locals.auth.orgId,
+    status: "active",
   }).lean();
   if (!client) throw notFound();
   res.locals.client = client as unknown as ClientDoc;

@@ -89,6 +89,13 @@ export function computeAll(rows: MetricRow[]): Record<MetricKey, MetricValue> {
   >;
 }
 
+/** A period counts as complete when nearly every day in it has data. */
+export const MIN_COVERAGE = 0.9;
+
+export function coverage(rows: { date: string }[], days: number): number {
+  return days > 0 ? new Set(rows.map((r) => r.date)).size / days : 0;
+}
+
 export function percentChange(current: number | null, previous: number | null): number | null {
   if (current === null || previous === null || previous === 0) return null;
   return ((current - previous) / previous) * 100;

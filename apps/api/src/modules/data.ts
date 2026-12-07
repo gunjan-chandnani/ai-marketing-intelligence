@@ -16,11 +16,14 @@ export async function latestDataDate(clientId: Id, campaignId?: string): Promise
   return row?.date ?? null;
 }
 
+const MAX_DAYS = 731;
+
 /** Requested dates, defaulting to the 30 days up to the newest data. */
 export async function resolveRange(client: ClientDoc, input: { from?: string; to?: string }): Promise<Range> {
   const to = input.to ?? (await latestDataDate(client._id)) ?? todayIn(client.timezone);
   const from = input.from ?? addDays(to, -29);
-  return { from: from > to ? to : from, to };
+  const earliest = addDays(to, -(MAX_DAYS - 1));
+  return { from: from > to ? to : from < earliest ? earliest : from, to };
 }
 
 export async function loadRows(clientId: Id, range: Range, campaignId?: string): Promise<DatedRow[]> {

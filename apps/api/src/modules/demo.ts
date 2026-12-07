@@ -4,15 +4,18 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { Types } from "mongoose";
 import type { Channel, Scope } from "@ami/shared";
 import type { Id } from "../db/models.ts";
-import { ruleAdvisor } from "../ai/rule-advisor.ts";
-import { allModels, Campaign, Client, Decision, Membership, MetricDaily, Organization, Source, User } from "../db/models.ts";
+import { allModels, Campaign, Client, type ClientDoc, Decision, Membership, MetricDaily, Organization, Source, User } from "../db/models.ts";
 import { addDays, todayIn } from "../domain/dates.ts";
 import type { ImportRecord } from "../domain/csv.ts";
 import { computeMetric } from "../domain/metrics.ts";
 import { evaluateOutcome } from "../domain/outcomes.ts";
+import { validatePersonas } from "../domain/personas.ts";
 import { runAdvisor } from "./advisor-run.ts";
+import { buildContext } from "./context.ts";
 import { loadRows } from "./data.ts";
 import { saveRecords } from "./imports.ts";
+import { channelFacts, savePersonas } from "./personas.ts";
+import { runReport } from "./reports.ts";
 
 interface Profile {
   name: string;
@@ -111,8 +114,57 @@ export async function createSampleClient(orgId: string) {
   );
 
   await seedDecisions(client, end);
-  await runAdvisor(ruleAdvisor, { orgId: client.orgId, clientId: client._id, _id: new Types.ObjectId() }, {});
+  const job = { orgId: client.orgId, clientId: client._id, _id: new Types.ObjectId() };
+  // Sample data is always rule-based, so loading it never costs anything.
+  await runAdvisor(null, job, {});
+  await seedPersonas(client.toObject() as unknown as ClientDoc);
+  await runReport(null, job, {});
   return client;
+}
+
+/** Written by hand to show the format, and labelled as sample wherever it appears. */
+async function seedPersonas(client: ClientDoc) {
+  const context = await buildContext(client, {});
+  const ref = (start: string) => context.sourced.filter((s) => s.statement.startsWith(start)).map((s) => s.ref);
+  const buyers = ref("Who buys");
+  const objection = ref("Common objection");
+  const point = (text: string, sourceRefs: string[] = []) => ({ text, sourceRefs });
+  const { accepted } = validatePersonas(
+    {
+      personas: [
+        {
+          name: "Priya, first-time flat owner",
+          summary: "Has just taken possession of a new flat and wants it liveable without managing separate contractors.",
+          ageRange: "25-34",
+          characteristics: [point("Buying interiors for a first home near Hinjawadi or Wakad.", buyers), point("Likely works full time and has little time for site supervision.")],
+          painPoints: [point("Fears the final bill will exceed the quote.", objection), point("Unsure which finishes are worth paying for.")],
+          interests: [point("Saves photos of compact kitchens and storage ideas.")],
+          motivations: [point("Wants a home that is ready to move into.", ref("What is sold")), point("Wants to feel confident showing it to family.")],
+          channels: [
+            { channel: "google_search", reason: "Searches for interior designers once possession is near." },
+            { channel: "meta", reason: "Browses finished-home reels while gathering ideas." },
+          ],
+          messageAngles: ["A written quote that stays the price.", "One team from design to handover."],
+          validationSteps: ["Ask recent buyers when they started looking.", "Ask what nearly stopped them from signing."],
+        },
+        {
+          name: "Rahul, kitchen upgrader",
+          summary: "Already lives in the flat and wants to replace a tired kitchen with minimum disruption.",
+          ageRange: "35-44",
+          characteristics: [point("Lives in the home during the work.")],
+          painPoints: [point("Worries about weeks without a usable kitchen."), point("Distrusts quotes that grow later.", objection)],
+          interests: [point("Compares materials and fittings in detail.")],
+          motivations: [point("More storage and an easier daily routine.")],
+          channels: [{ channel: "google_search", reason: "Searches for modular kitchens by name." }],
+          messageAngles: ["A clear installation timeline.", "Show before and after from similar kitchens."],
+          validationSteps: ["Check how many recent enquiries were for a kitchen only."],
+        },
+      ],
+      dataGaps: [],
+    },
+    { sourced: context.sourced, channelFacts: channelFacts(context), allowedNames: context.allowedNames },
+  );
+  await savePersonas({ orgId: client.orgId, clientId: client._id }, accepted, "sample");
 }
 
 /** One reviewed decision and one waiting for review, so the journal shows the whole loop. */
