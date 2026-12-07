@@ -278,6 +278,13 @@ describe("the decision loop", () => {
     expect(await Recommendation.countDocuments({ clientId: client.split("/").pop(), status: "new" })).toBe(0);
   });
 
+  it("lists advice with the most money at stake first", async () => {
+    const sample = `/api/v1/clients/${(await owner.post("/api/v1/clients/sample").send({}).expect(201)).body.id}`;
+    const stakes = (await owner.get(`${sample}/recommendations`)).body.map((r: { spendAtStakeMinor: number }) => r.spendAtStakeMinor);
+    expect(stakes.length).toBeGreaterThan(2);
+    expect(stakes).toEqual([...stakes].sort((a, b) => b - a));
+  });
+
   it("will not review before the review date", async () => {
     const startDate = todayIn();
     const { id } = (

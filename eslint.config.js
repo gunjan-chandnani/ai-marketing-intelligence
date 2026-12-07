@@ -15,4 +15,6 @@ export default tseslint.config(
       "react-hooks/exhaustive-deps": "warn",
     },
   },
+  // The browser test runs in Node and also evaluates code inside the page.
+  { files: ["e2e/**/*.mjs"], rules: { "no-undef": "off" } },
 );

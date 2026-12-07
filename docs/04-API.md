@@ -91,6 +91,18 @@ All are read-only and calculated by the backend. The frontend only displays them
 
 Accept and dismiss are actions, not free edits, so a recommendation's text and evidence can't be changed through the API.
 
+### Personas and reports
+| Method and path | Purpose |
+|---|---|
+| `POST C/personas/runs` | Draft personas (202); a new set replaces the old only if it passes the checks |
+| `GET C/personas` | Current set |
+| `DELETE C/personas/:id` | Remove one |
+| `POST C/reports/runs` | Build a report (202); body gives the date range |
+| `GET C/reports` | List, newest first |
+| `GET C/reports/:id` | Stored snapshot |
+| `GET C/reports/:id/pdf` | The same snapshot as a PDF |
+| `DELETE C/reports/:id` | Remove it |
+
 ### Decision journal
 | Method and path | Purpose |
 |---|---|
@@ -104,7 +116,8 @@ Baseline and verdict are never accepted from the client.
 ### Operations
 | Method and path | Purpose |
 |---|---|
-| `GET C/jobs/:id` | Progress of an analysis |
+| `GET C/jobs/:id` | Progress of an AI job |
+| `GET C/jobs?type=` | Latest job of a type (advisor, personas, report), so a page can resume after reload |
 | `GET /usage/ai` | Spend this month against the cap |
 | `GET /health` | Deployment health check |
 

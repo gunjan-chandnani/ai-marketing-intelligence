@@ -47,6 +47,7 @@ interface Upload {
   suggestedMapping: ImportMapping["mapping"];
 }
 interface Preview {
+  warnings: string[];
   savedDays: number;
   campaigns: number;
   from: string | null;
@@ -224,6 +225,11 @@ export function DataImport() {
             ) : (
               <p className="text-sm text-bad">No rows can be imported with these settings.</p>
             )}
+            {preview.data.warnings.map((warning) => (
+              <p key={warning} role="status" className="mt-3 rounded-lg bg-warn-soft p-3 text-sm text-warn">
+                {warning}
+              </p>
+            ))}
             {preview.data.errorCount > 0 && (
               <div className="mt-3 rounded-lg bg-warn-soft p-3 text-sm text-warn">
                 <p className="font-medium">{preview.data.errorCount} problem(s). Affected rows will be skipped.</p>

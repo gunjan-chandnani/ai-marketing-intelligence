@@ -114,10 +114,7 @@ export function EvidenceList({ items }: { items: Evidence[] }) {
           <span className="min-w-0">
             {item.statement}
             {item.type === "sourced" && (
-              <span className="text-muted">
-                {" "}
-                ({item.statedBy}, {item.statedOn})
-              </span>
+              <span className="text-muted"> ({[item.statedBy, item.statedOn].filter(Boolean).join(", ")})</span>
             )}
             {item.url && (
               <a href={item.url} target="_blank" rel="noreferrer noopener" className="ml-1 text-accent underline">
@@ -195,5 +192,38 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
       </div>
       {children}
     </dialog>
+  );
+}
+
+/** Placeholder blocks that hold the layout steady while data loads. */
+export function Skeleton({ className }: { className?: string }) {
+  return <div aria-hidden className={cx("animate-pulse rounded-lg bg-subtle", className)} />;
+}
+
+export const GeneratedBy = ({ by }: { by: "ai" | "rules" | "sample" }) => (
+  <Badge tone={by === "ai" ? "accent" : "neutral"}>
+    {by === "ai" ? "Written by Claude" : by === "rules" ? "Rule-based" : "Sample, hand-written"}
+  </Badge>
+);
+
+export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: readonly { id: T; label: string }[]; value: T; onChange: (id: T) => void }) {
+  return (
+    <div className="mb-4 flex gap-1 overflow-x-auto border-b border-line" role="tablist">
+      {tabs.map((t) => (
+        <button
+          key={t.id}
+          type="button"
+          role="tab"
+          aria-selected={value === t.id}
+          onClick={() => onChange(t.id)}
+          className={cx(
+            "-mb-px cursor-pointer whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium",
+            value === t.id ? "border-accent text-accent" : "border-transparent text-muted hover:text-ink",
+          )}
+        >
+          {t.label}
+        </button>
+      ))}
+    </div>
   );
 }

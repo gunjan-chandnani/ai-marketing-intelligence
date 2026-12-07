@@ -2,7 +2,7 @@
  * Fixed text used when no Claude API key is configured, so the product still works.
  * Output goes through the same checks as AI output and is always labelled "Rule-based".
  */
-import { CHANNEL_LABELS, METRICS, type Channel, type Evidence, type Finding, type PrimaryMetric } from "@ami/shared";
+import { CHANNEL_LABELS, METRICS, type Channel, type ChannelPerformance, type Evidence, type Finding, type PrimaryMetric } from "@ami/shared";
 import type { AdvisorOutput } from "../domain/evidence.ts";
 import type { PersonaOutput } from "../domain/personas.ts";
 import type { ReportOutput } from "../domain/report.ts";
@@ -109,13 +109,23 @@ export function rulePersonas(sourced: Evidence[], channels: Channel[]): PersonaO
   };
 }
 
+/** Words for how a channel's share of results compares with its share of spend. */
+function channelText({ spendShare, resultShare, results }: ChannelPerformance): string {
+  if (!results) return "This channel took part of the budget and recorded no results in the period.";
+  if (spendShare === null || resultShare === null) return "Its share of results cannot be calculated from the data.";
+  if (resultShare > spendShare * 1.1) return "This channel returned a larger share of results than the share of budget it used.";
+  if (resultShare < spendShare * 0.9) return "This channel used a larger share of the budget than the share of results it returned.";
+  return "This channel's share of results is in line with its share of budget.";
+}
+
 export function ruleReport(input: {
   primary: PrimaryMetric;
   findings: Finding[];
   measured: Evidence[];
   channelRefs: { channel: Channel; ref: string }[];
+  channels: ChannelPerformance[];
 }): ReportOutput {
-  const { primary, findings, measured, channelRefs } = input;
+  const { primary, findings, measured, channelRefs, channels } = input;
   const metric = METRICS[primary].label.toLowerCase();
   const problems = findings.filter((f) => f.rule !== "opportunity");
   const wins = findings.filter((f) => f.rule === "opportunity");
@@ -144,7 +154,7 @@ export function ruleReport(input: {
         ]
       : [],
     channelAnalysis: channelRefs.map(({ channel, ref }) =>
-      plain(CHANNEL_LABELS[channel], "Compare this channel's share of spend with its share of results.", [ref]),
+      plain(CHANNEL_LABELS[channel], channelText(channels.find((c) => c.channel === channel)!), [ref]),
     ),
     campaignAnalysis: problems.slice(0, 4).map(fromFinding),
     opportunities: wins.slice(0, 3).map(fromFinding),

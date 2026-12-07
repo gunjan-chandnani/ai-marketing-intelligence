@@ -6,16 +6,18 @@ import {
   formatMetric,
   METRICS,
   type Breakdown,
+  type ChannelPerformance,
   type FunnelStage,
   type MetricKey,
   type Range,
 } from "@ami/shared";
 import { useClient } from "../app/context";
 import { rangeText, useRange } from "../components/analytics-shared";
-import { ComparisonBars, TrendChart } from "../components/charts";
+import { ComparisonBars, ShareChart, TrendChart } from "../components/charts";
 import { Card, Empty, ErrorNote, Loading, PageHeader } from "../components/ui";
 import { api } from "../lib/api";
 
+const RESULTS = { cpl: "leads", cac: "customers", roas: "revenue" } as const;
 const CHOICES: MetricKey[] = ["spend", "leads", "customers", "revenue", "ctr", "cpc", "cvr", "cpl", "cac", "roas"];
 const COLUMNS: MetricKey[] = ["spend", "clicks", "ctr", "cpc", "leads", "cpl", "customers", "cac", "roas"];
 
@@ -29,12 +31,12 @@ export function Analytics() {
 
   const trend = useQuery({
     queryKey: ["trend", client.id, query, metric],
-    queryFn: () => api.get<{ range: Range; grain: string; metric: MetricKey; points: { date: string; value: number | null }[] }>(`${base}/trend?metric=${metric}&${query}`),
+    queryFn: () => api.get<{ range: Range; grain: string; metric: MetricKey; points: { date: string; value: number | null; previous: number | null }[] }>(`${base}/trend?metric=${metric}&${query}`),
     ...keep,
   });
   const channels = useQuery({
     queryKey: ["channels", client.id, query],
-    queryFn: () => api.get<{ channels: Breakdown[] }>(`${base}/channels?${query}`),
+    queryFn: () => api.get<{ channels: Breakdown[]; performance: ChannelPerformance[] }>(`${base}/channels?${query}`),
     ...keep,
   });
   const campaigns = useQuery({
@@ -127,6 +129,15 @@ export function Analytics() {
           )}
         </Card>
       </div>
+
+      <Card title="Budget share against result share" className="mt-4">
+        {channels.data ? (
+          <ShareChart data={channels.data.performance} resultLabel={METRICS[RESULTS[client.profile.primaryMetric]].label} />
+        ) : (
+          <Loading />
+        )}
+        <p className="mt-2 text-xs text-muted">A channel that takes more of the budget than it returns in results is worth a closer look.</p>
+      </Card>
 
       <Card title="Campaigns" className="mt-4">
         <div className="overflow-x-auto">

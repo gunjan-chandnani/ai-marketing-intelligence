@@ -3,6 +3,7 @@ import {
   BarChart3,
   Building2,
   Database,
+  FileText,
   LayoutDashboard,
   LineChart,
   LogOut,
@@ -12,21 +13,40 @@ import {
   Settings2,
   Sparkles,
   Sun,
+  Users,
 } from "lucide-react";
 import { useState } from "react";
 import { Link, NavLink, Outlet, useMatch, useNavigate } from "react-router-dom";
 import type { ClientSummary } from "@ami/shared";
-import { Button, ErrorNote, Loading } from "../components/ui";
+import { Badge, Button, ErrorNote, Loading } from "../components/ui";
 import { api } from "../lib/api";
 import { useMe } from "./context";
 
+/** Grouped the way the work flows: see what happened, decide what to do, then follow through. */
 const NAV = [
-  { to: "", label: "Overview", icon: LayoutDashboard },
-  { to: "analytics", label: "Analytics", icon: BarChart3 },
-  { to: "advisor", label: "Advisor", icon: Sparkles },
-  { to: "decisions", label: "Decision journal", icon: NotebookPen },
-  { to: "data", label: "Data import", icon: Database },
-  { to: "settings", label: "Profile & sources", icon: Settings2 },
+  {
+    group: "Performance",
+    items: [
+      { to: "", label: "Overview", icon: LayoutDashboard },
+      { to: "analytics", label: "Analytics", icon: BarChart3 },
+      { to: "reports", label: "Reports", icon: FileText },
+    ],
+  },
+  {
+    group: "Intelligence",
+    items: [
+      { to: "advisor", label: "Growth advisor", icon: Sparkles },
+      { to: "personas", label: "Customer personas", icon: Users },
+    ],
+  },
+  { group: "Execution", items: [{ to: "decisions", label: "Decision journal", icon: NotebookPen }] },
+  {
+    group: "Setup",
+    items: [
+      { to: "data", label: "Data import", icon: Database },
+      { to: "settings", label: "Profile & sources", icon: Settings2 },
+    ],
+  },
 ];
 
 function ThemeToggle() {
@@ -85,26 +105,30 @@ export function Layout() {
             Intelligence
           </span>
         </Link>
-        <nav className="flex flex-col gap-1" onClick={() => setOpen(false)}>
+        <nav className="-mx-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-1" onClick={() => setOpen(false)}>
           <NavLink to="/" end className={linkClass}>
             <Building2 className="size-4" aria-hidden />
             All clients
           </NavLink>
           {clientId && (
             <>
-              <p className="mt-4 mb-1 truncate px-3 text-xs font-semibold tracking-wide text-muted uppercase">
-                {clients.data?.find((c) => c.id === clientId)?.name ?? "Client"}
-              </p>
-              {NAV.map(({ to, label, icon: Icon }) => (
-                <NavLink key={label} to={`/clients/${clientId}${to ? `/${to}` : ""}`} end={!to} className={linkClass}>
-                  <Icon className="size-4" aria-hidden />
-                  {label}
-                </NavLink>
+              {NAV.map(({ group, items }) => (
+                <div key={group} role="group" aria-label={group} className="mt-3 flex flex-col gap-0.5">
+                  <p aria-hidden className="px-3 pb-1 text-[11px] font-semibold tracking-wider text-muted uppercase">
+                    {group}
+                  </p>
+                  {items.map(({ to, label, icon: Icon }) => (
+                    <NavLink key={label} to={`/clients/${clientId}${to ? `/${to}` : ""}`} end={!to} className={linkClass}>
+                      <Icon className="size-4" aria-hidden />
+                      {label}
+                    </NavLink>
+                  ))}
+                </div>
               ))}
             </>
           )}
         </nav>
-        <div className="mt-auto border-t border-line pt-3 text-sm">
+        <div className="mt-3 border-t border-line pt-3 text-sm">
           <p className="truncate px-2 font-medium">{me.organization.name}</p>
           <p className="truncate px-2 text-xs text-muted">{me.readOnly ? "Read-only demo" : me.user.email}</p>
           <Button variant="ghost" className="mt-2 w-full !justify-start" onClick={signOut}>
@@ -132,7 +156,10 @@ export function Layout() {
             ))}
           </select>
         )}
-        <div className="ml-auto">
+        <div className="ml-auto flex items-center gap-2">
+          <span className="hidden sm:block" title={me.aiEnabled ? "A Claude API key is configured" : "No API key: text comes from fixed rules"}>
+            <Badge tone={me.aiEnabled ? "accent" : "neutral"}>{me.aiEnabled ? "Claude connected" : "Rule-based mode"}</Badge>
+          </span>
           <ThemeToggle />
         </div>
       </header>

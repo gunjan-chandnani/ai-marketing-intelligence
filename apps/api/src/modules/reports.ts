@@ -41,7 +41,7 @@ export async function runReport(generator: Generator | null, job: JobRef, input:
 
   const [recommendations, decisions] = await Promise.all([
     Recommendation.find({ clientId: client._id, status: { $in: ["new", "accepted"] } })
-      .sort({ createdAt: -1, rank: 1 })
+      .sort({ runId: -1, rank: 1 })
       .limit(8)
       .lean(),
     Decision.find({ clientId: client._id, status: { $ne: "abandoned" } }).sort({ startDate: -1 }).limit(8).lean(),

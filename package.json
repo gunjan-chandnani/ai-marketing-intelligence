@@ -16,6 +16,8 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "eslint .",
     "test": "npm run test -w @ami/api",
+    "e2e": "node e2e/run.mjs",
+    "ai:smoke": "npm run ai:smoke -w @ami/api",
     "check": "npm run typecheck && npm run lint && npm run test && npm run build"
   },
   "devDependencies": {
@@ -23,6 +25,9 @@
     "concurrently": "^10.1.0",
     "eslint": "^10.16.0",
     "eslint-plugin-react-hooks": "^7.1.1",
+    "mongodb": "^7.9.1",
+    "playwright-core": "^1.65.2",
+    "tsx": "^4.23.15",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.74.0"
   },

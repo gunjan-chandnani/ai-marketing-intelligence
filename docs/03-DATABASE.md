@@ -132,6 +132,10 @@ Index: `status + createdAt`. Unique among queued and running jobs: `clientId + t
 `task`, `model`, `promptVersion`, `inputTokens`, `outputTokens`, `costUsd`, `latencyMs`, `status`, `rejectionReason`
 Index: `orgId + createdAt`
 
+**`personas`**: `generatedBy` (ai, rules, sample), `content` (each point carries its basis and sources). Index: `clientId`.
+
+**`reports`**: `title`, `from`, `to`, `generatedBy`, `data` (a frozen snapshot of figures, commentary and evidence). Index: `clientId + createdAt`.
+
 ## 4. Added after the MVP
 
 `competitors`, `snapshots`, `assets`, `leads`, `workflows`, `workflowRuns`, `auditLog`. Their design is settled when each phase starts.

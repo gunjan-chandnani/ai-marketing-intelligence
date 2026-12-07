@@ -80,7 +80,8 @@ advisorRouter.get("/recommendations", async (req, res) => {
     req.query,
   );
   const list = await Recommendation.find({ clientId: res.locals.client._id, status })
-    .sort({ createdAt: -1, rank: 1 })
+    // Newest run first, then that run's own ranking.
+    .sort({ runId: -1, rank: 1 })
     .limit(50)
     .lean();
   res.json(list.map((r) => toRecommendation(r as unknown as Doc)));

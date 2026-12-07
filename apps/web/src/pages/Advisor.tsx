@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Sparkles } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { formatDate, formatInr, formatMetric, METRICS, type Job, type PeriodValue, type Recommendation } from "@ami/shared";
+import { formatDate, formatInr, formatMetric, METRICS, type PeriodValue, type Recommendation } from "@ami/shared";
 import { useClient, useMe } from "../app/context";
 import { DateFields, defaultDates, TargetField, toStored, toTyped } from "../components/decision-fields";
-import { Badge, Button, Card, Empty, ErrorNote, EvidenceList, Field, Loading, Modal, PageHeader, StrengthBadge } from "../components/ui";
+import { JobStatus, useJob } from "../components/jobs";
+import { Badge, Button, Card, Empty, ErrorNote, EvidenceList, Field, GeneratedBy, Loading, Modal, PageHeader, StrengthBadge, Tabs } from "../components/ui";
 import { api } from "../lib/api";
 
 function AcceptDialog({ rec, clientId, onClose }: { rec: Recommendation; clientId: string; onClose: () => void }) {
@@ -116,88 +117,52 @@ const TABS = [
 export function Advisor() {
   const client = useClient();
   const { readOnly, aiEnabled } = useMe();
-  const queryClient = useQueryClient();
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("new");
   const [accepting, setAccepting] = useState<Recommendation | null>(null);
   const [dismissing, setDismissing] = useState<Recommendation | null>(null);
-  const [jobId, setJobId] = useState<string | null>(null);
   const base = `/clients/${client.id}`;
+  const job = useJob(client.id, "advisor", ["recommendations"]);
 
   const recs = useQuery({
     queryKey: ["recommendations", client.id, tab],
     queryFn: () => api.get<Recommendation[]>(`${base}/recommendations?status=${tab}`),
   });
-  const run = useMutation({
-    mutationFn: () => api.post<{ jobId: string }>(`${base}/advisor/runs`),
-    onSuccess: (result) => {
-      setTab("new");
-      setJobId(result.jobId);
-    },
-  });
-  const job = useQuery({
-    queryKey: ["job", jobId],
-    queryFn: () => api.get<Job>(`${base}/jobs/${jobId}`),
-    enabled: Boolean(jobId),
-    refetchInterval: (q) => (q.state.data && ["succeeded", "failed"].includes(q.state.data.status) ? false : 1500),
-  });
-  const status = job.data?.status;
-  const running = run.isPending || (Boolean(jobId) && status !== "succeeded" && status !== "failed" && !job.error);
-
-  useEffect(() => {
-    if (status !== "succeeded") return;
-    void queryClient.invalidateQueries({ queryKey: ["recommendations", client.id] });
-    void queryClient.invalidateQueries({ queryKey: ["client", client.id] });
-  }, [status, client.id, queryClient]);
-
-  const result = job.data?.result;
 
   return (
     <>
       <PageHeader
-        title="Advisor"
+        title="Growth advisor"
         description={
           aiEnabled
-            ? "Backend rules find and measure problems from the latest 30 days of data; Claude suggests what to do."
+            ? "Backend rules measure the latest 30 days; Claude turns that and what you know about the business into specific actions."
             : "No Claude API key is configured, so advice comes from fixed rules and is labelled that way."
         }
         actions={
           !readOnly && (
-            <Button busy={running} disabled={!client.latestDataDate} onClick={() => run.mutate()}>
+            <Button
+              busy={job.running}
+              disabled={!client.latestDataDate}
+              onClick={() => {
+                setTab("new");
+                job.start();
+              }}
+            >
               <Sparkles className="size-4" aria-hidden />
-              {running ? "Analysing" : "Analyse latest data"}
+              {job.running ? "Analysing" : "Analyse latest data"}
             </Button>
           )
         }
       />
-      <div className="space-y-3">
-        <ErrorNote error={run.error ?? job.error ?? recs.error ?? (status === "failed" ? job.data?.error : null)} />
-        {result && (
-          <div role="status" className="rounded-lg bg-accent-soft px-3 py-2 text-sm">
+      <JobStatus job={job} working={aiEnabled ? "Claude is reviewing the evidence. This can take a minute or two." : "Checking campaigns."}>
+        {(result) => (
+          <p>
             {result.created} recommendation{result.created === 1 ? "" : "s"} created.
             {result.rejected > 0 && ` ${result.rejected} rejected for lacking proper evidence.`}
-            {result.dataGaps.map((gap) => (
-              <p key={gap}>{gap}</p>
-            ))}
-          </div>
+          </p>
         )}
-      </div>
-
-      <div className="my-4 flex gap-1 border-b border-line" role="tablist">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.id}
-            onClick={() => setTab(t.id)}
-            className={`-mb-px cursor-pointer border-b-2 px-3 py-2 text-sm font-medium ${
-              tab === t.id ? "border-accent text-accent" : "border-transparent text-muted"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      </JobStatus>
+      <ErrorNote error={recs.error} />
+      <Tabs tabs={TABS} value={tab} onChange={setTab} />
 
       {recs.isPending && <Loading />}
       {recs.data?.length === 0 && (
@@ -224,12 +189,19 @@ export function Advisor() {
                 <Badge tone={rec.kind === "experiment" ? "hypo" : "accent"}>{rec.kind === "experiment" ? "Experiment" : "Optimisation"}</Badge>
                 <StrengthBadge strength={rec.strength} />
                 <Badge>Effort (estimate): {rec.effort}</Badge>
-                <Badge>{rec.generatedBy === "ai" ? "Written by AI" : "Rule-based"}</Badge>
+                <GeneratedBy by={rec.generatedBy} />
               </div>
               <h2 className="mt-3 text-base font-semibold">{rec.title}</h2>
               <div className="mt-2 grid gap-4 lg:grid-cols-2">
                 <div className="text-sm">
                   <p>{rec.action}</p>
+                  {rec.steps?.length > 0 && (
+                    <ol className="mt-3 list-decimal space-y-1 pl-5">
+                      {rec.steps.map((step) => (
+                        <li key={step}>{step}</li>
+                      ))}
+                    </ol>
+                  )}
                   <p className="mt-2 text-muted">{rec.reasoning}</p>
                   {rec.spendAtStakeMinor > 0 && (
                     <p className="mt-3 text-muted">

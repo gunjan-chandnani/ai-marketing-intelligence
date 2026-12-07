@@ -13,12 +13,15 @@ import { Auth } from "./pages/Auth";
 import { Clients } from "./pages/Clients";
 import { DataImport } from "./pages/DataImport";
 import { Decisions } from "./pages/Decisions";
+import { Personas } from "./pages/Personas";
 import { Settings } from "./pages/Settings";
 import "./styles/index.css";
 
 // Charts are large, so pages that draw them load on demand.
 const Overview = lazy(() => import("./pages/Overview").then((m) => ({ default: m.Overview })));
 const Analytics = lazy(() => import("./pages/Analytics").then((m) => ({ default: m.Analytics })));
+const Reports = lazy(() => import("./pages/Reports").then((m) => ({ default: m.Reports })));
+const ReportView = lazy(() => import("./pages/ReportView").then((m) => ({ default: m.ReportView })));
 
 let saved: string | null = null;
 try {
@@ -75,6 +78,9 @@ function App() {
               <Route index element={<Overview />} />
               <Route path="analytics" element={<Analytics />} />
               <Route path="advisor" element={<Advisor />} />
+              <Route path="personas" element={<Personas />} />
+              <Route path="reports" element={<Reports />} />
+              <Route path="reports/:reportId" element={<ReportView />} />
               <Route path="decisions" element={<Decisions />} />
               <Route path="data" element={<DataImport />} />
               <Route path="settings" element={<Settings />} />
