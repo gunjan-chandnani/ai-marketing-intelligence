@@ -18,6 +18,8 @@ erDiagram
   CLIENT ||--o{ DECISION : logs
 ```
 
+The first build omits `personas` and `intelligenceReports`; see [the implementation notes](decisions/0001-mvp-build.md).
+
 ## 2. Conventions
 
 - Client-owned documents carry `orgId`, `clientId`, `createdAt`, `updatedAt` (not repeated below).

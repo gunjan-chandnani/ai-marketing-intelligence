@@ -51,7 +51,7 @@ const toDecision = (d: Doc, today: string): DecisionDto =>
 async function measure(clientId: Id, scope: Scope, key: MetricKey, range: Range): Promise<PeriodValue> {
   const campaignId = scope.level === "campaign" ? scope.campaignId : undefined;
   const { value, sample } = computeMetric(key, await loadRows(clientId, range, campaignId));
-  return { value, sample, ...range };
+  return { value, sample, from: range.from, to: range.to };
 }
 
 /** The baseline is always calculated here; the browser can't supply it. */

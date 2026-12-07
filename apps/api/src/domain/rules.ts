@@ -47,7 +47,7 @@ function measured(key: MetricKey, rows: MetricRow[], range: Range, subject: stri
   const { value, sample } = computeMetric(key, rows);
   return {
     type: "measured",
-    statement: `${subject}: ${METRICS[key].label} was ${formatMetric(key, value)} from ${formatDate(range.from)} to ${formatDate(range.to)}`,
+    statement: `${subject}. ${METRICS[key].label}: ${formatMetric(key, value)} (${formatDate(range.from)} to ${formatDate(range.to)})`,
     metric: { key, value, sample, from: range.from, to: range.to },
   };
 }

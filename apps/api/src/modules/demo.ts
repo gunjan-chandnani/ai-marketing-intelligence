@@ -27,11 +27,11 @@ interface Profile {
 }
 
 const CAMPAIGNS: Profile[] = [
-  { name: "Search - Home Interiors Pune", channel: "google_search", spend: 3200, cpm: 420, ctr: 0.052, leadRate: 0.085, closeRate: 0.11 },
-  { name: "Search - Modular Kitchen", channel: "google_search", spend: 2100, cpm: 380, ctr: 0.046, leadRate: 0.075, closeRate: 0.1 },
-  { name: "Meta - Lead Form Retargeting", channel: "meta", spend: 900, cpm: 190, ctr: 0.021, leadRate: 0.16, closeRate: 0.09 },
-  { name: "Meta - Broad Interest", channel: "meta", spend: 2400, cpm: 150, ctr: 0.011, leadRate: 0.022, closeRate: 0.05 },
-  { name: "Meta - Festive Offer Reel", channel: "meta", spend: 1300, cpm: 170, ctr: 0.019, leadRate: 0.07, closeRate: 0.08, recent: { days: 35, leadRate: 0.45 } },
+  { name: "Search - Home Interiors Pune", channel: "google_search", spend: 3200, cpm: 420, ctr: 0.052, leadRate: 0.085, closeRate: 0.009 },
+  { name: "Search - Modular Kitchen", channel: "google_search", spend: 2100, cpm: 380, ctr: 0.046, leadRate: 0.075, closeRate: 0.008, recent: { days: 76, leadRate: 1.22 } },
+  { name: "Meta - Lead Form Retargeting", channel: "meta", spend: 900, cpm: 190, ctr: 0.021, leadRate: 0.16, closeRate: 0.0075 },
+  { name: "Meta - Broad Interest", channel: "meta", spend: 2400, cpm: 150, ctr: 0.011, leadRate: 0.022, closeRate: 0.004 },
+  { name: "Meta - Festive Offer Reel", channel: "meta", spend: 1300, cpm: 170, ctr: 0.019, leadRate: 0.07, closeRate: 0.0065, recent: { days: 35, leadRate: 0.45 } },
   { name: "YouTube - Brand Film", channel: "youtube", spend: 700, cpm: 120, ctr: 0.006, leadRate: 0, closeRate: 0 },
 ];
 

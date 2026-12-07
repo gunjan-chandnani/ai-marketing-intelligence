@@ -16,7 +16,7 @@ import { importsRouter } from "./modules/imports.ts";
 
 export function createApp({ aiEnabled }: { aiEnabled: boolean }) {
   const app = express();
-  if (config.production) app.set("trust proxy", 1);
+  if (config.production) app.set("trust proxy", config.TRUST_PROXY_HOPS);
   app.use(helmet());
 
   const api = express.Router();

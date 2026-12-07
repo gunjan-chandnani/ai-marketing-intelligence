@@ -54,10 +54,9 @@ analyticsRouter.get("/channels", async (req, res) => {
   const result: Breakdown[] = channels
     .map((channel) => {
       const rows = campaigns.filter((c) => c.channel === channel).flatMap((c) => c.current);
-      return { id: channel, name: channel, channel, metrics: computeAll(rows), rows: rows.length };
+      return rows.length ? { id: channel, name: channel, channel, metrics: computeAll(rows) } : null;
     })
-    .filter((c) => c.rows > 0)
-    .map(({ rows: _rows, ...c }) => c)
+    .filter((c) => c !== null)
     .sort((a, b) => (b.metrics.spend.value ?? 0) - (a.metrics.spend.value ?? 0));
   res.json({ range, channels: result });
 });

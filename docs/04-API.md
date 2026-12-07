@@ -1,6 +1,6 @@
 # API Design
 
-Base path: `/api/v1`. JSON in and out, except CSV upload.
+Base path: `/api/v1`. JSON in and out. A CSV is sent as text inside JSON.
 
 ## 1. Conventions
 
@@ -10,7 +10,7 @@ Base path: `/api/v1`. JSON in and out, except CSV upload.
 | Tenancy | Client routes are `/clients/:clientId/...` | One permission check covers them all |
 | Not yours | `404`, not `403` | Don't reveal that a record exists |
 | Validation | Zod on params, query and body | Reject bad input early |
-| Lists | `?limit=&cursor=` | Stays fast as data grows |
+| Lists | Capped at the newest items | Cursor paging can be added when needed |
 | Dates | `?from=YYYY-MM-DD&to=YYYY-MM-DD` | Same meaning everywhere |
 | Money | Integer paise; the UI formats it | No rounding drift |
 | Slow work | `202 { jobId }`, then poll the job | Web requests stay short |
@@ -46,24 +46,24 @@ When a value can't be calculated: `"value": null, "reason": "NO_LEADS_TRACKED"`.
 | `GET /clients` | Agency home, with attention counts |
 | `POST /clients` | Create workspace |
 | `GET C` | Details and profile |
-| `PATCH C` | Edit or archive |
+| `PATCH C` | Edit |
+| `POST C/archive` | Hide the client, keeping its data |
+| `POST /clients/sample` | Create a client filled with sample data |
 
-### Intelligence and sources
+### Sources
 | Method and path | Purpose |
 |---|---|
-| `POST C/intelligence/runs` | Generate audiences, personas, opportunities (202) |
-| `GET C/intelligence` | Latest report |
-| `GET C/personas`, `PATCH C/personas/:id`, `DELETE C/personas/:id` | Review and edit personas |
 | `GET C/sources`, `POST C/sources`, `DELETE C/sources/:id` | Manage Sourced information |
 
 Deleting a source does not alter the frozen copy inside past recommendations.
+Persona and intelligence endpoints are planned, not yet built.
 
 ### Imports
 | Method and path | Purpose |
 |---|---|
 | `POST C/imports` | Upload CSV (up to 2 MB); returns columns, sample rows and suggested mapping |
 | `POST C/imports/:id/preview` | Apply mapping and date format; return errors and totals, saving no metrics |
-| `POST C/imports/:id/commit` | Save the data (202) |
+| `POST C/imports/:id/commit` | Save the data |
 | `GET C/imports` | History |
 
 The preview step lets a user check totals against the ad platform before anything is saved.
@@ -85,7 +85,6 @@ All are read-only and calculated by the backend. The frontend only displays them
 |---|---|
 | `POST C/advisor/runs` | Analyse and recommend (202); body gives the date range |
 | `GET C/recommendations?status=` | Ranked list |
-| `GET C/recommendations/:id` | Detail with evidence |
 | `POST C/recommendations/:id/accept` | Creates a decision; body: target, start date, review date |
 | `POST C/recommendations/:id/dismiss` | Records the reason |
 | `GET C/recommendations/:id/target-options` | Backend-calculated reference values to help choose a target |
@@ -95,10 +94,9 @@ Accept and dismiss are actions, not free edits, so a recommendation's text and e
 ### Decision journal
 | Method and path | Purpose |
 |---|---|
-| `GET C/decisions?status=&due=true` | Journal and reviews due |
+| `GET C/decisions` | Journal, each marked if its review is due |
 | `POST C/decisions` | Record a decision made outside the Advisor |
-| `GET C/decisions/:id` | Detail with current progress |
-| `PATCH C/decisions/:id` | Change review date or abandon |
+| `POST C/decisions/:id/abandon` | Close without a result |
 | `POST C/decisions/:id/review` | Backend computes the verdict; user adds confounders and notes |
 
 Baseline and verdict are never accepted from the client.
@@ -106,7 +104,7 @@ Baseline and verdict are never accepted from the client.
 ### Operations
 | Method and path | Purpose |
 |---|---|
-| `GET /jobs/:id` | Progress of slow work (own organisation only) |
+| `GET C/jobs/:id` | Progress of an analysis |
 | `GET /usage/ai` | Spend this month against the cap |
 | `GET /health` | Deployment health check |
 
@@ -114,9 +112,9 @@ Baseline and verdict are never accepted from the client.
 
 ```
 POST C/advisor/runs                     -> 202 { jobId }
-GET  /jobs/:jobId                       -> { status: "succeeded" }
+GET  C/jobs/:jobId                      -> { status: "succeeded" }
 GET  C/recommendations?status=new       -> ranked list with evidence
 POST C/recommendations/:id/accept       -> 201 decision
-GET  C/decisions?due=true               -> (later) ready for review
+GET  C/decisions                        -> (later) ready for review
 POST C/decisions/:id/review             -> verdict
 ```

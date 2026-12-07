@@ -7,6 +7,8 @@ const env = z
     MONGODB_URI: z.string().default("mongodb://127.0.0.1:27017/ami_dev"),
     SESSION_SECRET: z.string().default("dev-only-secret-change-me-in-production"),
     APP_ORIGIN: z.string().default("http://localhost:5173"),
+    /** Proxies in front of the API, so rate limits see the visitor's address (Vercel + Render = 2). */
+    TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(1),
     ANTHROPIC_API_KEY: z.string().optional(),
     CLAUDE_MODEL: z.string().default("claude-opus-5-5"),
     CLAUDE_EFFORT: z.enum(["low", "medium", "high", "xhigh", "max"]).default("medium"),

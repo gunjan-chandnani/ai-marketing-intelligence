@@ -107,7 +107,14 @@ describe("API", () => {
     // A past start date, so the review period already has data.
     const startDate = addDays(todayIn(), -15);
     const accept = { scopeLevel: "client", targetValue: 9_000, startDate, reviewDate: addDays(startDate, 14) };
-    await owner.get(`${path}/recommendations/${rec.id}/target-options`).query(accept).expect(200);
+    const options = await owner
+      .get(`${path}/recommendations/${rec.id}/target-options`)
+      .query({ ...accept, scopeLevel: "campaign" })
+      .expect(200);
+    // The account-wide reference is measured across all campaigns, not copied from the campaign baseline.
+    const account = options.body.options.find((o: { label: string }) => o.label === "Match the whole account");
+    expect(account.value).toBe(9_500);
+    expect(options.body.baseline.value).not.toBe(9_500);
     const { id } = (await owner.post(`${path}/recommendations/${rec.id}/accept`).send(accept).expect(201)).body;
     await owner.post(`${path}/recommendations/${rec.id}/accept`).send(accept).expect(409);
 
