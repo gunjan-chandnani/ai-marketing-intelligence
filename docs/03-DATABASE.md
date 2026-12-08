@@ -12,13 +12,13 @@ erDiagram
   CLIENT ||--o{ IMPORT : receives
   CLIENT ||--o{ SOURCE : holds
   CLIENT ||--o{ PERSONA : has
-  CLIENT ||--o{ INTELLIGENCE_REPORT : has
+  CLIENT ||--o{ REPORT : has
   CLIENT ||--o{ RECOMMENDATION : gets
   RECOMMENDATION ||--o| DECISION : becomes
   CLIENT ||--o{ DECISION : logs
 ```
 
-The first build omits `personas` and `intelligenceReports`; see [the implementation notes](decisions/0001-mvp-build.md).
+`personas` and `reports` were added after the first build; see [the AI and reporting notes](decisions/0002-ai-personas-reports.md).
 
 ## 2. Conventions
 
@@ -36,7 +36,7 @@ The first build omits `personas` and `intelligenceReports`; see [the implementat
 `email` (unique), `passwordHash`, `name`
 
 **`organizations`**: the agency; the boundary for data isolation.
-`name`, `aiMonthlyBudgetUsd`
+`name`, `isDemo`
 
 **`memberships`**: connects users to organisations, so teams and roles can be added without restructuring.
 `userId`, `orgId`, `role` (owner, member). Unique: `userId + orgId`
@@ -59,12 +59,9 @@ Index: `orgId + status`
 **`sources`**: the library of Sourced information.
 `kind` (client_statement, web), `title`, `quote`, `url`, `statedBy`, `statedOn`, `addedBy`
 
-**`personas`**: buyer hypotheses.
-`name`, `summary`, `pains[]`, `motivations[]`, `channels[]`, `messages[]`, `basedOnSourceIds[]`, `editedByUser`, `aiRunId`
+**`personas`**: `generatedBy` (ai, rules, sample), `content` (each point carries its basis and sources). Index: `clientId`.
 
-**`intelligenceReports`**: a dated version of audiences, opportunities and strategy.
-`audiences[]`, `opportunities[]`, `strategySummary`, `aiRunId`
-Index: `clientId + createdAt`
+**`reports`**: `title`, `from`, `to`, `generatedBy`, `data` (a frozen snapshot of figures, commentary and evidence). Index: `clientId + createdAt`.
 
 ### Performance data
 
@@ -125,16 +122,24 @@ Index: `clientId + status + reviewDate`
 ### Operations
 
 **`jobs`**: the queue.
-`type`, `payload`, `status` (queued, running, succeeded, failed), `attempts`, `lockedAt`, `error`, `result`
+`type`, `payload`, `status` (queued, running, succeeded, failed), `active` (true while queued or running), `lockedAt`, `error`, `result`
 Index: `status + createdAt`. Unique among queued and running jobs: `clientId + type`, so a double click doesn't pay for AI twice.
 
-**`aiRuns`**: cost and quality log.
-`task`, `model`, `promptVersion`, `inputTokens`, `outputTokens`, `costUsd`, `latencyMs`, `status`, `rejectionReason`
+**`aiRuns`** (stored as `airuns`): request and quality log.
+`task`, `promptVersion`, `model`, `inputTokens`, `outputTokens`, `latencyMs`, `status` (ok, partly_rejected, failed), `detail` (rejection reasons or the error message, up to 500 characters)
 Index: `orgId + createdAt`
+`model`, token counts and `latencyMs` are absent when a failed request returned no usage figures.
 
-**`personas`**: `generatedBy` (ai, rules, sample), `content` (each point carries its basis and sources). Index: `clientId`.
+This log also enforces the **monthly request limit**; no separate counter is stored.
 
-**`reports`**: `title`, `from`, `to`, `generatedBy`, `data` (a frozen snapshot of figures, commentary and evidence). Index: `clientId + createdAt`.
+- `AI_MONTHLY_REQUEST_LIMIT` (default 200) applies to each organisation. It is one setting for all of them.
+- Usage is the number of the organisation's records created since 00:00 UTC on the first of the current month.
+- It is checked before each request. At the limit, nothing is sent, nothing is logged and the job fails with "This month's AI request limit has been reached".
+- Failed requests count. So does the second request made when the evidence checks reject a whole answer.
+- The provider's own HTTP retries after a rate limit or server error do not count separately, so the vendor may receive more requests than are counted here.
+- Rule-based runs are not logged and do not count.
+- The check does not reserve a place, so several workers running at once could pass the limit slightly. One worker runs jobs one at a time.
+- It limits requests, not money.
 
 ## 4. Added after the MVP
 

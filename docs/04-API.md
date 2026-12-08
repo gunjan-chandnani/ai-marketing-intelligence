@@ -56,7 +56,6 @@ When a value can't be calculated: `"value": null, "reason": "NO_LEADS_TRACKED"`.
 | `GET C/sources`, `POST C/sources`, `DELETE C/sources/:id` | Manage Sourced information |
 
 Deleting a source does not alter the frozen copy inside past recommendations.
-Persona and intelligence endpoints are planned, not yet built.
 
 ### Imports
 | Method and path | Purpose |
@@ -118,8 +117,16 @@ Baseline and verdict are never accepted from the client.
 |---|---|
 | `GET C/jobs/:id` | Progress of an AI job |
 | `GET C/jobs?type=` | Latest job of a type (advisor, personas, report), so a page can resume after reload |
-| `GET /usage/ai` | Spend this month against the cap |
+| `GET /usage/ai` | AI requests this month against the monthly limit |
 | `GET /health` | Deployment health check |
+
+`GET /usage/ai` needs a session (demo sessions included) and reports on the signed-in organisation:
+```json
+{ "requests": 12, "limit": 200 }
+```
+`requests` is the number logged since 00:00 UTC on the first of the month. `limit` is `AI_MONTHLY_REQUEST_LIMIT`. What counts as a request is described under `aiRuns` in [Database](03-DATABASE.md).
+
+Reaching the limit does not make `POST .../runs` return an error: it still answers `202`. A job that needs AI then ends as `failed` with "This month's AI request limit has been reached". Rule-based jobs are unaffected.
 
 ## 3. The main loop
 
