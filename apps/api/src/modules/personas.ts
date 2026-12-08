@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { CHANNEL_LABELS, formatDate, METRICS, type Channel, type Persona as PersonaDto, type PersonaContent } from "@ami/shared";
-import { AiError, type Generator } from "../ai/claude.ts";
+import { AiError, type Generator } from "../ai/types.ts";
 import { PERSONA_PROMPT } from "../ai/prompts.ts";
 import { rulePersonas } from "../ai/rules.ts";
 import { Client, Persona, type ClientDoc, type Id } from "../db/models.ts";

@@ -25,12 +25,13 @@ const env = {
   MONGODB_URI: `${mongo}/${database}`,
   APP_ORIGIN: url,
   API_PROXY: "http://localhost:4100",
-  ANTHROPIC_API_KEY: "",
+  AI_PROVIDER: "none",
+  GEMINI_API_KEY: "",
 };
 const start = (args, cwd) => spawn(process.execPath, args, { cwd, env, stdio: ["ignore", "ignore", "inherit"] });
 const servers = [
   start(["--import", "tsx", "src/server.ts"], `${root}apps/api`),
-  start([`${root}node_modules/vite/bin/vite.js`, "--port", "5174"], `${root}apps/web`),
+  start([`${root}node_modules/vite/bin/vite.js`, "--port", "5174", "--bypass-lock"], `${root}apps/web`),
 ];
 
 const problems = [];

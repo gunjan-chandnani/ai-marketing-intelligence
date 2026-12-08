@@ -3,7 +3,7 @@ import { Sparkles } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { formatDate, formatInr, formatMetric, METRICS, type PeriodValue, type Recommendation } from "@ami/shared";
-import { useClient, useMe } from "../app/context";
+import { useClient, useClientAi, useMe } from "../app/context";
 import { DateFields, defaultDates, TargetField, toStored, toTyped } from "../components/decision-fields";
 import { JobStatus, useJob } from "../components/jobs";
 import { Badge, Button, Card, Empty, ErrorNote, EvidenceList, Field, GeneratedBy, Loading, Modal, PageHeader, StrengthBadge, Tabs } from "../components/ui";
@@ -116,7 +116,8 @@ const TABS = [
 
 export function Advisor() {
   const client = useClient();
-  const { readOnly, aiEnabled } = useMe();
+  const { readOnly } = useMe();
+  const ai = useClientAi();
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("new");
   const [accepting, setAccepting] = useState<Recommendation | null>(null);
   const [dismissing, setDismissing] = useState<Recommendation | null>(null);
@@ -133,9 +134,9 @@ export function Advisor() {
       <PageHeader
         title="Growth advisor"
         description={
-          aiEnabled
-            ? "Backend rules measure the latest 30 days; Claude turns that and what you know about the business into specific actions."
-            : "No Claude API key is configured, so advice comes from fixed rules and is labelled that way."
+          ai.name
+            ? `Backend rules measure the latest 30 days; ${ai.name} turns that and what you know about the business into specific actions.`
+            : `${ai.why}, so advice comes from fixed rules and is labelled that way.`
         }
         actions={
           !readOnly && (
@@ -153,7 +154,7 @@ export function Advisor() {
           )
         }
       />
-      <JobStatus job={job} working={aiEnabled ? "Claude is reviewing the evidence. This can take a minute or two." : "Checking campaigns."}>
+      <JobStatus job={job} working={ai.name ? `${ai.name} is reviewing the evidence. This can take a minute or two.` : "Checking campaigns."}>
         {(result) => (
           <p>
             {result.created} recommendation{result.created === 1 ? "" : "s"} created.

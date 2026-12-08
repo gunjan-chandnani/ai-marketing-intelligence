@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Download, FileText, Sparkles } from "lucide-react";
 import { Link } from "react-router-dom";
 import { formatDate, type ReportSummary } from "@ami/shared";
-import { useClient, useMe } from "../app/context";
+import { useClient, useClientAi, useMe } from "../app/context";
 import { useRange } from "../components/analytics-shared";
 import { JobStatus, useJob } from "../components/jobs";
 import { Button, Empty, ErrorNote, GeneratedBy, PageHeader, Skeleton } from "../components/ui";
@@ -10,7 +10,8 @@ import { api } from "../lib/api";
 
 export function Reports() {
   const client = useClient();
-  const { readOnly, aiEnabled } = useMe();
+  const { readOnly } = useMe();
+  const ai = useClientAi();
   const { query, select } = useRange(client);
   const base = `/clients/${client.id}/reports`;
   const job = useJob(client.id, "report", ["reports"]);
@@ -28,9 +29,9 @@ export function Reports() {
       <PageHeader
         title="Business intelligence reports"
         description={
-          aiEnabled
-            ? "Figures are calculated by the platform; Claude writes the commentary, and every paragraph cites its evidence."
-            : "No Claude API key is configured, so the commentary comes from fixed rules."
+          ai.name
+            ? `Figures are calculated by the platform; ${ai.name} writes the commentary, and every paragraph cites its evidence.`
+            : `${ai.why}, so the commentary comes from fixed rules.`
         }
         actions={
           !readOnly && (
@@ -41,7 +42,7 @@ export function Reports() {
           )
         }
       />
-      <JobStatus job={job} working={aiEnabled ? "Claude is writing the report. This can take a few minutes." : "Building the report."}>
+      <JobStatus job={job} working={ai.name ? `${ai.name} is writing the report. This can take a few minutes.` : "Building the report."}>
         {(result) => (
           <p>
             Report ready.{" "}

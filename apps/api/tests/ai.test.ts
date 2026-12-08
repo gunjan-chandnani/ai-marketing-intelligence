@@ -1,23 +1,23 @@
 /**
- * The AI features end to end, using the real Anthropic SDK. Only the network is replaced:
- * a fake `fetch` returns the same server-sent events the API streams.
+ * The AI features end to end through the real Gemini adapter. Only the network is replaced:
+ * a fake `fetch` returns responses in the shape of Gemini's REST API. No call leaves the machine.
  */
-import Anthropic from "@anthropic-ai/sdk";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { claudeGenerator } from "../src/ai/claude.ts";
+import { createProvider } from "../src/ai/index.ts";
+import { geminiProvider } from "../src/ai/providers/gemini.ts";
 import { config } from "../src/config.ts";
 import { AiRun } from "../src/db/models.ts";
 import { processNextJob } from "../src/worker.ts";
-import { signUp, startTestApp, stopTestApp, type Agent } from "./helpers.ts";
+import { csv, importCsv, newClient, signUp, startTestApp, stopTestApp, type Agent } from "./helpers.ts";
 
 let owner: Agent;
 beforeAll(async () => {
   owner = await signUp(await startTestApp(), "ai@example.com");
 });
 afterAll(stopTestApp);
-const budget = config.AI_MONTHLY_BUDGET_USD;
+const saved = { ...config };
 afterEach(async () => {
-  config.AI_MONTHLY_BUDGET_USD = budget;
+  Object.assign(config, saved);
   await AiRun.deleteMany({});
 });
 
@@ -26,48 +26,68 @@ interface Data {
   business: { id: string; statement: string }[];
   measured: { id: string; statement: string }[];
   findings: { ref: string; evidence: { id: string }[] }[];
-  dismissed?: unknown[];
 }
 interface Sent {
-  body: Record<string, unknown> & { system: string; messages: { content: string }[] };
+  url: string;
   headers: Headers;
+  body: {
+    systemInstruction: { parts: { text: string }[] };
+    contents: { parts: { text: string }[] }[];
+    generationConfig: Record<string, unknown>;
+    store: boolean;
+  };
 }
 
-const events = (text: string, stopReason: string) =>
-  [
-    ["message_start", { message: { id: "msg_1", type: "message", role: "assistant", model: "claude-opus-5-5", content: [], stop_reason: null, usage: { input_tokens: 1000, output_tokens: 1 } } }],
-    ["content_block_start", { index: 0, content_block: { type: "text", text: "" } }],
-    ["content_block_delta", { index: 0, delta: { type: "text_delta", text } }],
-    ["content_block_stop", { index: 0 }],
-    ["message_delta", { delta: { stop_reason: stopReason, stop_sequence: null }, usage: { output_tokens: 500 } }],
-    ["message_stop", {}],
-  ]
-    .map(([type, data]) => `event: ${type}\ndata: ${JSON.stringify({ type, ...(data as object) })}\n\n`)
-    .join("");
+interface Options {
+  finishReason?: string;
+  blockReason?: string;
+  /** HTTP statuses to return, one per request, before answering normally. */
+  statuses?: number[];
+  errorBody?: string;
+}
 
-function fakeClaude(reply: (data: Data, attempt: number) => unknown, options: { stop?: string; status?: number } = {}) {
+function fakeGemini(reply: (data: Data, attempt: number) => unknown, options: Options = {}) {
   const sent: Sent[] = [];
-  const fetch = async (_url: unknown, init?: RequestInit) => {
+  const statuses = [...(options.statuses ?? [])];
+  let answered = 0;
+  const fetch = async (url: unknown, init?: RequestInit) => {
     const body = JSON.parse(String(init!.body));
-    sent.push({ body, headers: new Headers(init!.headers) });
-    if (options.status) {
-      return new Response(JSON.stringify({ type: "error", error: { type: "api_error", message: "nope" } }), {
-        status: options.status,
-        headers: { "content-type": "application/json" },
-      });
-    }
-    const data = JSON.parse(body.messages[0].content.match(/<data>\n([\s\S]*)\n<\/data>/)[1]);
-    const output = reply(data, sent.length);
-    const text = typeof output === "string" ? output : JSON.stringify(output);
-    return new Response(events(text, options.stop ?? "end_turn"), { headers: { "content-type": "text/event-stream" } });
+    sent.push({ url: String(url), headers: new Headers(init!.headers), body });
+    const status = statuses.shift();
+    if (status) return new Response(options.errorBody ?? '{"error":{"message":"secret detail"}}', { status });
+    const usageMetadata = { promptTokenCount: 1000, candidatesTokenCount: 400, thoughtsTokenCount: 100 };
+    if (options.blockReason) return Response.json({ promptFeedback: { blockReason: options.blockReason }, usageMetadata });
+    const data = JSON.parse(body.contents[0].parts[0].text.match(/<data>\n([\s\S]*)\n<\/data>/)[1]);
+    const output = reply(data, ++answered);
+    return Response.json({
+      candidates: [
+        {
+          finishReason: options.finishReason ?? "STOP",
+          content: {
+            parts: [
+              { thought: true, text: "private reasoning, not part of the answer" },
+              { text: typeof output === "string" ? output : JSON.stringify(output) },
+            ],
+          },
+        },
+      ],
+      usageMetadata,
+      modelVersion: "gemini-3.8-flash",
+    });
   };
-  const generator = claudeGenerator(new Anthropic({ apiKey: "test-key", maxRetries: 0, fetch: fetch as typeof globalThis.fetch }));
+  const generator = geminiProvider({
+    apiKey: "test-key",
+    model: "gemini-3.8-flash",
+    effort: "medium",
+    fetch: fetch as typeof globalThis.fetch,
+    retryDelaysMs: [0, 0],
+  });
   return { generator, sent };
 }
 
 type Kind = "advisor" | "personas" | "reports";
 
-async function run(kind: Kind, fake: ReturnType<typeof fakeClaude>, client?: string) {
+async function run(kind: Kind, fake: ReturnType<typeof fakeGemini>, client?: string) {
   client ??= `/api/v1/clients/${(await owner.post("/api/v1/clients/sample").send({}).expect(201)).body.id}`;
   const { jobId } = (await owner.post(`${client}/${kind}/runs`).send({}).expect(202)).body;
   await processNextJob(fake.generator);
@@ -93,78 +113,126 @@ const advice = (reasoning: string, extra: object = {}) => (data: Data) => ({
   dataGaps: ["No call tracking."],
 });
 
+describe("provider choice", () => {
+  it("is off without a key or when switched off, and builds Gemini otherwise", () => {
+    config.GEMINI_API_KEY = undefined;
+    expect(createProvider()).toBeNull();
+    config.GEMINI_API_KEY = "k";
+    expect(createProvider()).toMatchObject({ name: "Gemini", model: "gemini-3.8-flash" });
+    config.AI_PROVIDER = "none";
+    expect(createProvider()).toBeNull();
+  });
+
+  it("never sends a real client's data unless allowed", async () => {
+    const client = await newClient(owner, { name: "Real Co", profile: { industry: "Retail" } });
+    await importCsv(owner, client, csv(30));
+    const fake = fakeGemini(advice("It brings no leads."));
+    for (const kind of ["advisor", "personas", "reports"] as const) {
+      const { job } = await run(kind, fake, client);
+      expect(job).toMatchObject({ status: "succeeded", result: { generatedBy: "rules" } });
+    }
+    expect(fake.sent).toHaveLength(0);
+
+    config.AI_CLIENT_DATA = "all";
+    const { job } = await run("advisor", fake, client);
+    expect(fake.sent.length).toBeGreaterThan(0);
+    expect(job.result.generatedBy).toBe("ai");
+  });
+});
+
 describe("advisor", () => {
   it("sends the client's own data and saves advice with all three evidence types", async () => {
-    const fake = fakeClaude(advice("It brings no leads."));
+    const fake = fakeGemini(advice("It brings no leads."));
     const { client, job } = await run("advisor", fake);
     expect(job.result).toMatchObject({ created: 1, rejected: 0, generatedBy: "ai", dataGaps: ["No call tracking."] });
 
-    const [{ body, headers }] = fake.sent as [Sent];
-    expect(body).toMatchObject({ model: "claude-opus-5-5", stream: true, fallbacks: "default" });
-    expect(headers.get("anthropic-beta")).toContain("server-side-fallback");
-    expect(body.output_config).toMatchObject({ effort: "medium", format: { type: "json_schema" } });
-    expect(body.system).toContain("never write a number");
-    expect(body.messages[0]!.content).toContain("Hinjawadi");
-    expect(body.messages[0]!.content).toContain("Whole account. Cost per lead");
+    const [{ url, headers, body }] = fake.sent as [Sent];
+    expect(url).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent");
+    expect(url).not.toContain("test-key");
+    expect(headers.get("x-goog-api-key")).toBe("test-key");
+    expect(body.store).toBe(false);
+    expect(body.generationConfig).toMatchObject({
+      thinkingConfig: { thinkingLevel: "MEDIUM" },
+      responseFormat: { text: { mimeType: "APPLICATION_JSON", schema: { type: "object" } } },
+    });
+    expect(JSON.stringify(body.generationConfig)).not.toContain("$schema");
+    expect(body.systemInstruction.parts[0]!.text).toContain("never write a number");
+    const prompt = body.contents[0]!.parts[0]!.text;
+    expect(prompt).toContain("Hinjawadi");
+    expect(prompt).toContain("Whole account. Cost per lead");
 
     const [rec] = (await owner.get(`${client}/recommendations`)).body;
     expect(rec).toMatchObject({ generatedBy: "ai", steps: ["Pause it.", "Check the cost next week."] });
     expect(rec.evidence.map((e: { type: string }) => e.type)).toEqual(["measured", "sourced", "hypothesis"]);
     const [logged] = await AiRun.find().lean();
     expect(logged).toMatchObject({ task: "advisor", status: "ok", inputTokens: 1000, outputTokens: 500 });
-    expect(logged!.costUsd).toBeCloseTo(0.014);
   });
 
   it("retries once with the reason, then drops advice that states its own figures", async () => {
-    const fake = fakeClaude(advice("This will cut cost by thirty percent."));
+    const fake = fakeGemini(advice("This will cut cost by thirty percent."));
     const { job } = await run("advisor", fake);
     expect(fake.sent).toHaveLength(2);
-    expect(fake.sent[1]!.body.messages[0]!.content).toContain("Text states a figure");
+    expect(fake.sent[1]!.body.contents[0]!.parts[0]!.text).toContain("Text states a figure");
     expect(job).toMatchObject({ status: "succeeded", result: { created: 0, rejected: 1 } });
     expect(await AiRun.countDocuments()).toBe(2);
   });
 
   it("keeps the retry's answer when it is clean", async () => {
-    const fake = fakeClaude((data, attempt) => advice(attempt === 1 ? "Costs ₹900 a day." : "Costs more than the rest.")(data));
+    const fake = fakeGemini((data, attempt) => advice(attempt === 1 ? "Costs ₹900 a day." : "Costs more than the rest.")(data));
     const { job } = await run("advisor", fake);
     expect(job.result).toMatchObject({ created: 1, rejected: 0 });
   });
 
   it("rejects invented evidence", async () => {
-    const { job } = await run("advisor", fakeClaude(advice("Fine.", { evidenceRefs: ["M999"] })));
+    const { job } = await run("advisor", fakeGemini(advice("Fine.", { evidenceRefs: ["M999"] })));
     expect(job.result).toMatchObject({ created: 0, rejected: 1 });
   });
 
   it.each([
-    ["a declined request", { stop: "refusal" }, "", "Claude declined this request"],
-    ["a cut-off answer", { stop: "max_tokens" }, '{"recommendations":[', "Claude's answer was cut off"],
-    ["text that is not JSON", {}, "Sorry, here is some prose.", "Claude returned an unreadable answer"],
-    ["the wrong shape", {}, '{"hello":"world"}', /unreadable|unexpected/],
-  ])("fails the job clearly on %s, and still records the cost", async (_label, options, text, message) => {
-    const { job } = await run("advisor", fakeClaude(() => text, options));
-    expect(job.status).toBe("failed");
-    expect(job.error).toMatch(message);
+    ["a blocked prompt", { blockReason: "SAFETY" }, "", "Gemini declined this request"],
+    ["a safety stop", { finishReason: "SAFETY" }, "", "Gemini declined this request"],
+    ["a cut-off answer", { finishReason: "MAX_TOKENS" }, '{"recommendations":[', "Gemini's answer was cut off"],
+    ["text that is not JSON", {}, "Sorry, here is some prose.", "Gemini returned an unreadable answer"],
+    ["the wrong shape", {}, '{"hello":"world"}', "Gemini returned an unexpected format"],
+  ])("fails the job clearly on %s", async (_label, options, text, message) => {
+    const { job } = await run("advisor", fakeGemini(() => text, options));
+    expect(job).toMatchObject({ status: "failed", error: message });
     const [logged] = await AiRun.find().lean();
-    expect(logged!.status).toBe("failed");
-    expect(logged!.costUsd).toBeGreaterThan(0);
+    expect(logged).toMatchObject({ status: "failed", inputTokens: 1000 });
   });
 
   it.each([
-    [401, "The Claude API key was rejected"],
-    [403, "The Claude API key is not allowed to use this model"],
-    [429, "Claude is rate limiting requests. Try again shortly"],
-    [529, "The Claude API request failed. Try again shortly"],
-  ])("explains an HTTP %i without leaking details, and keeps earlier advice", async (status, message) => {
-    const { client, job } = await run("advisor", fakeClaude(() => "", { status }));
+    [[400], '{"error":{"status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}', "The Gemini API key was rejected", 1],
+    [[403], undefined, "The Gemini API key is not allowed to use this model", 1],
+    [[404], undefined, "The Gemini model was not found. Check AI_MODEL", 1],
+    [[429, 429, 429], undefined, "Gemini's usage limit was reached. Try again later", 3],
+    [[503, 503, 503], undefined, "The Gemini API request failed. Try again shortly", 3],
+  ])("explains HTTP %j without leaking details, and keeps earlier advice", async (statuses, errorBody, message, requests) => {
+    const fake = fakeGemini(() => "", { statuses, errorBody });
+    const { client, job } = await run("advisor", fake);
     expect(job).toMatchObject({ status: "failed", error: message });
+    expect(fake.sent).toHaveLength(requests);
     expect((await owner.get(`${client}/recommendations`)).body.length).toBeGreaterThan(0);
   });
 
-  it("stops before calling when the monthly budget is spent", async () => {
-    config.AI_MONTHLY_BUDGET_USD = 0;
-    const fake = fakeClaude(advice("x"));
+  it("recovers from a passing rate limit", async () => {
+    const fake = fakeGemini(advice("It brings no leads."), { statuses: [429] });
     const { job } = await run("advisor", fake);
-    expect(job.error).toBe("This month's AI budget has been used up");
+    expect(fake.sent).toHaveLength(2);
+    expect(job.result.created).toBe(1);
+  });
+
+  it("reports a network failure", async () => {
+    const offline = geminiProvider({ apiKey: "k", model: "m", effort: "low", fetch: () => Promise.reject(new Error("ENOTFOUND")) });
+    const { job } = await run("advisor", { generator: offline, sent: [] });
+    expect(job.error).toBe("Could not reach the Gemini API. Check the connection and try again");
+  });
+
+  it("stops before calling once the monthly request limit is reached", async () => {
+    config.AI_MONTHLY_REQUEST_LIMIT = 0;
+    const fake = fakeGemini(advice("x"));
+    const { job } = await run("advisor", fake);
+    expect(job.error).toBe("This month's AI request limit has been reached");
     expect(fake.sent).toHaveLength(0);
   });
 });
@@ -187,20 +255,20 @@ describe("personas", () => {
   });
 
   it("decides what is sourced itself and adds the measured channel facts", async () => {
-    const { client, job } = await run("personas", fakeClaude((data) => ({ personas: [persona(data)], dataGaps: [] })));
+    const { client, job } = await run("personas", fakeGemini((data) => ({ personas: [persona(data)], dataGaps: [] })));
     expect(job.result).toMatchObject({ created: 1, generatedBy: "ai" });
     const personas = (await owner.get(`${client}/personas`)).body;
     expect(personas).toHaveLength(1);
-    const [saved] = personas;
-    expect(saved.characteristics[0].basis).toBe("sourced");
+    const [first] = personas;
+    expect(first.characteristics[0].basis).toBe("sourced");
     // A citation that doesn't exist, or points at campaign figures, is not a source about people.
-    expect(saved.painPoints).toEqual([{ text: "Fears a growing bill.", basis: "hypothesis", sources: [] }]);
-    expect(saved.motivations[0].basis).toBe("hypothesis");
-    expect(saved.channels[0].measured).toMatch(/of spend/);
+    expect(first.painPoints).toEqual([{ text: "Fears a growing bill.", basis: "hypothesis", sources: [] }]);
+    expect(first.motivations[0].basis).toBe("hypothesis");
+    expect(first.channels[0].measured).toMatch(/of spend/);
   });
 
   it("keeps the existing personas when nothing passes the checks", async () => {
-    const fake = fakeClaude((data) => ({ personas: [persona(data, "The 30-year-old")], dataGaps: [] }));
+    const fake = fakeGemini((data) => ({ personas: [persona(data, "The 30-year-old")], dataGaps: [] }));
     const { client, job } = await run("personas", fake);
     expect(job.status).toBe("failed");
     expect(fake.sent).toHaveLength(2);
@@ -212,7 +280,7 @@ describe("report", () => {
   const block = (title: string, text: string, evidenceRefs: string[]) => ({ title, text, evidenceRefs, hypotheses: [] });
 
   it("saves only commentary that cites real evidence and states no figures", async () => {
-    const fake = fakeClaude((data) => ({
+    const fake = fakeGemini((data) => ({
       summary: [block("Overview", "Lead cost is the thing to watch.", [data.measured[0]!.id])],
       channelAnalysis: [block("Unsupported", "Looks good.", [])],
       campaignAnalysis: [block("Invented", "Cost is ₹12.", [data.findings[0]!.evidence[0]!.id])],
@@ -231,8 +299,8 @@ describe("report", () => {
     expect(report.channels.length).toBeGreaterThan(0);
   });
 
-  it("creates no report when Claude fails", async () => {
-    const { client, job } = await run("reports", fakeClaude(() => "", { status: 500 }));
+  it("creates no report when the provider fails", async () => {
+    const { client, job } = await run("reports", fakeGemini(() => "", { statuses: [500, 500, 500] }));
     expect(job.status).toBe("failed");
     // Only the rule-based sample report is there.
     expect((await owner.get(`${client}/reports`)).body).toHaveLength(1);

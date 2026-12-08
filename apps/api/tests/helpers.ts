@@ -10,7 +10,7 @@ export async function startTestApp() {
   const base = process.env.TEST_MONGODB_URI ?? "mongodb://127.0.0.1:27017";
   await mongoose.connect(`${base}/ami_test_${randomUUID().slice(0, 8)}`);
   await Promise.all(allModels.map((m) => m.init()));
-  return createApp({ aiEnabled: false });
+  return createApp({ aiName: null });
 }
 
 export async function stopTestApp() {

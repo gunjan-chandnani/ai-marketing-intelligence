@@ -1,5 +1,5 @@
 /**
- * Fixed text used when no Claude API key is configured, so the product still works.
+ * Fixed text used when AI is off or may not see the client's data, so the product still works.
  * Output goes through the same checks as AI output and is always labelled "Rule-based".
  */
 import { CHANNEL_LABELS, METRICS, type Channel, type ChannelPerformance, type Evidence, type Finding, type PrimaryMetric } from "@ami/shared";

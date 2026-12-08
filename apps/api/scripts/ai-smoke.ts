@@ -1,11 +1,12 @@
 /**
- * A live check of all three AI features against the real Claude API: `npm run ai:smoke`.
- * It uses the sample client in a temporary database, prints what passed the evidence checks,
- * what was rejected and what it cost, then drops the database. This call is billed.
+ * A live check of all three AI features against the configured provider: `npm run ai:smoke`.
+ * It sends only the synthetic sample client, in a temporary database that is dropped afterwards.
+ * It makes real requests (normally three). On Gemini they are free only if the key's project
+ * has no billing account.
  */
 import { randomUUID } from "node:crypto";
 import mongoose, { Types } from "mongoose";
-import { claudeGenerator } from "../src/ai/claude.ts";
+import { createProvider } from "../src/ai/index.ts";
 import { config } from "../src/config.ts";
 import { AiRun, allModels, Persona, Recommendation, Report } from "../src/db/models.ts";
 import { runAdvisor } from "../src/modules/advisor-run.ts";
@@ -13,8 +14,9 @@ import { createSampleClient } from "../src/modules/demo.ts";
 import { runPersonas } from "../src/modules/personas.ts";
 import { runReport } from "../src/modules/reports.ts";
 
-if (!config.ANTHROPIC_API_KEY) {
-  console.log("No ANTHROPIC_API_KEY found. Add it to the .env file in the project root, then run this again.");
+const ai = createProvider();
+if (!ai) {
+  console.log("No AI provider is configured. Add GEMINI_API_KEY to the .env file in the project root, then run this again.");
   process.exit(1);
 }
 
@@ -22,11 +24,9 @@ await mongoose.connect(config.MONGODB_URI, { dbName: `ami_test_smoke_${randomUUI
 let failed = false;
 try {
   await Promise.all(allModels.map((m) => m.init()));
-  const orgId = new Types.ObjectId().toString();
-  const client = await createSampleClient(orgId);
+  const client = await createSampleClient(new Types.ObjectId().toString());
   const job = { orgId: client.orgId, clientId: client._id, _id: new Types.ObjectId() };
-  const generator = claudeGenerator();
-  console.log(`Model: ${config.CLAUDE_MODEL}, effort: ${config.CLAUDE_EFFORT}\n`);
+  console.log(`${ai.name}: ${ai.model}, effort: ${config.AI_EFFORT}\n`);
 
   const step = async (name: string, run: () => Promise<{ created: number; rejected: number }>, show: () => Promise<void>) => {
     process.stdout.write(`${name}… `);
@@ -43,7 +43,7 @@ try {
 
   await step(
     "Growth advisor",
-    () => runAdvisor(generator, job, {}),
+    () => runAdvisor(ai, job, {}),
     async () => {
       for (const r of await Recommendation.find({ runId: job._id }).sort({ rank: 1 }).lean()) {
         console.log(`  • ${r.title}\n    ${r.action}`);
@@ -52,7 +52,7 @@ try {
   );
   await step(
     "Customer personas",
-    () => runPersonas(generator, job),
+    () => runPersonas(ai, job),
     async () => {
       for (const p of await Persona.find({ clientId: client._id }).lean()) {
         const content = p.content as { name: string; summary: string };
@@ -62,7 +62,7 @@ try {
   );
   await step(
     "Intelligence report",
-    () => runReport(generator, job, {}),
+    () => runReport(ai, job, {}),
     async () => {
       const report = await Report.findOne({ clientId: client._id, generatedBy: "ai" }).lean();
       const data = report!.data as { commentary: { summary: { title: string; text: string }[] } };
@@ -72,8 +72,8 @@ try {
 
   const runs = await AiRun.find().lean();
   for (const r of runs.filter((r) => r.detail)) console.log(`Note (${r.task}): ${r.detail}`);
-  const cost = runs.reduce((sum, r) => sum + (r.costUsd ?? 0), 0);
-  console.log(`${runs.length} API call(s), estimated cost $${cost.toFixed(3)}`);
+  const tokens = runs.reduce((sum, r) => sum + (r.inputTokens ?? 0) + (r.outputTokens ?? 0), 0);
+  console.log(`${runs.length} request(s), ${tokens} tokens`);
 } finally {
   await mongoose.connection.db!.dropDatabase();
   await mongoose.disconnect();

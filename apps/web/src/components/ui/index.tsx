@@ -202,7 +202,7 @@ export function Skeleton({ className }: { className?: string }) {
 
 export const GeneratedBy = ({ by }: { by: "ai" | "rules" | "sample" }) => (
   <Badge tone={by === "ai" ? "accent" : "neutral"}>
-    {by === "ai" ? "Written by Claude" : by === "rules" ? "Rule-based" : "Sample, hand-written"}
+    {by === "ai" ? "Written by AI" : by === "rules" ? "Rule-based" : "Sample, hand-written"}
   </Badge>
 );
 

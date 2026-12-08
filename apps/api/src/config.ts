@@ -9,10 +9,18 @@ const env = z
     APP_ORIGIN: z.string().default("http://localhost:5173"),
     /** Proxies in front of the API, so rate limits see the visitor's address (Vercel + Render = 2). */
     TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(1),
-    ANTHROPIC_API_KEY: z.string().optional(),
-    CLAUDE_MODEL: z.string().default("claude-opus-5-5"),
-    CLAUDE_EFFORT: z.enum(["low", "medium", "high", "xhigh", "max"]).default("medium"),
-    AI_MONTHLY_BUDGET_USD: z.coerce.number().min(0).default(5),
+    /** Which AI vendor writes advice, personas and reports. "none" turns AI off. */
+    AI_PROVIDER: z.enum(["gemini", "none"]).default("gemini"),
+    GEMINI_API_KEY: z.string().optional(),
+    AI_MODEL: z.string().default("gemini-3.8-flash"),
+    AI_EFFORT: z.enum(["low", "medium", "high"]).default("medium"),
+    /**
+     * "sample": only sample clients' data is sent to the vendor. "all": real clients too.
+     * Free tiers may use submitted data for training, so "sample" is the default.
+     */
+    AI_CLIENT_DATA: z.enum(["sample", "all"]).default("sample"),
+    /** Requests per agency per month, retries included. */
+    AI_MONTHLY_REQUEST_LIMIT: z.coerce.number().int().min(0).default(200),
   })
   .parse(process.env);
 

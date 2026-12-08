@@ -1,7 +1,7 @@
 /** Background job processing, kept separate so it can later run as its own service. */
-import Anthropic from "@anthropic-ai/sdk";
-import { AiError, type Generator } from "./ai/claude.ts";
-import { Job } from "./db/models.ts";
+import { AiError, type Generator } from "./ai/types.ts";
+import { config } from "./config.ts";
+import { Client, Job } from "./db/models.ts";
 import { runAdvisor } from "./modules/advisor-run.ts";
 import { runPersonas } from "./modules/personas.ts";
 import { runReport } from "./modules/reports.ts";
@@ -10,14 +10,15 @@ const STALE_MS = 10 * 60_000;
 
 const HANDLERS = { advisor: runAdvisor, personas: runPersonas, report: runReport };
 
-function publicMessage(error: unknown): string {
-  if (error instanceof AiError) return error.message;
-  if (error instanceof Anthropic.AuthenticationError) return "The Claude API key was rejected";
-  if (error instanceof Anthropic.PermissionDeniedError) return "The Claude API key is not allowed to use this model";
-  if (error instanceof Anthropic.RateLimitError) return "Claude is rate limiting requests. Try again shortly";
-  if (error instanceof Anthropic.APIConnectionError) return "Could not reach the Claude API. Check the connection and try again";
-  if (error instanceof Anthropic.APIError) return "The Claude API request failed. Try again shortly";
-  return "Something went wrong while analysing the data";
+/** Providers turn every failure into an AiError whose message is safe to show. */
+const publicMessage = (error: unknown) =>
+  error instanceof AiError ? error.message : "Something went wrong while analysing the data";
+
+/** Real client data goes to the AI vendor only when the operator has allowed it. */
+async function allowedFor(clientId: unknown, ai: Generator | null): Promise<Generator | null> {
+  if (!ai || config.AI_CLIENT_DATA === "all") return ai;
+  const client = await Client.findById(clientId).select("isDemo").lean();
+  return client?.isDemo ? ai : null;
 }
 
 export async function processNextJob(generator: Generator | null): Promise<boolean> {
@@ -29,7 +30,7 @@ export async function processNextJob(generator: Generator | null): Promise<boole
   if (!job) return false;
   try {
     const run = HANDLERS[job.type as keyof typeof HANDLERS];
-    const result = await run(generator, job, job.payload ?? {});
+    const result = await run(await allowedFor(job.clientId, generator), job, job.payload ?? {});
     await Job.updateOne({ _id: job._id }, { status: "succeeded", active: false, result });
   } catch (error) {
     console.error(`Job ${job.id} failed:`, error);

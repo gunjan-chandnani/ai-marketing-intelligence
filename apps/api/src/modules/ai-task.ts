@@ -1,7 +1,6 @@
-/** Runs one AI task: budget cap, usage log, evidence checks and a single retry. */
-import { Types } from "mongoose";
+/** Runs one AI task: request cap, usage log, evidence checks and a single retry. */
 import type { z } from "zod";
-import { AiError, costUsd, type Generator, type Usage } from "../ai/claude.ts";
+import { AiError, type Generator, type Usage } from "../ai/types.ts";
 import { PROMPT_VERSION } from "../ai/prompts.ts";
 import { config } from "../config.ts";
 import { AiRun, type Id } from "../db/models.ts";
@@ -13,19 +12,16 @@ export interface JobRef {
   _id: unknown;
 }
 
-export async function monthlyAiSpend(orgId: Id): Promise<number> {
+/** AI requests this agency has made this calendar month. */
+export async function monthlyAiRequests(orgId: Id): Promise<number> {
   const start = new Date();
   start.setUTCDate(1);
   start.setUTCHours(0, 0, 0, 0);
-  const [total] = await AiRun.aggregate<{ spent: number }>([
-    { $match: { orgId: new Types.ObjectId(String(orgId)), createdAt: { $gte: start } } },
-    { $group: { _id: null, spent: { $sum: "$costUsd" } } },
-  ]);
-  return total?.spent ?? 0;
+  return AiRun.countDocuments({ orgId, createdAt: { $gte: start } });
 }
 
 export async function runTask<T, R>(task: {
-  /** null when no API key is configured: the rule-based text is used instead. */
+  /** null when AI is off or may not see this client: the rule-based text is used instead. */
   generator: Generator | null;
   job: JobRef;
   name: string;
@@ -41,21 +37,20 @@ export async function runTask<T, R>(task: {
     return { ...check(output), output, generatedBy: "rules" as const };
   }
 
-  const log = (usage: Usage, status: string, detail: string) =>
+  const log = (status: string, detail: string, usage?: Usage) =>
     AiRun.create({
       orgId: job.orgId,
       clientId: job.clientId,
       task: task.name,
       promptVersion: PROMPT_VERSION,
       ...usage,
-      costUsd: costUsd(usage.model, usage.inputTokens, usage.outputTokens),
       status,
       detail: detail.slice(0, 500),
     });
 
   const attempt = async (feedback?: string[]) => {
-    if ((await monthlyAiSpend(job.orgId)) >= config.AI_MONTHLY_BUDGET_USD) {
-      throw new AiError("This month's AI budget has been used up");
+    if ((await monthlyAiRequests(job.orgId)) >= config.AI_MONTHLY_REQUEST_LIMIT) {
+      throw new AiError("This month's AI request limit has been reached");
     }
     try {
       const { output, usage } = await generator.generate({
@@ -65,10 +60,11 @@ export async function runTask<T, R>(task: {
         feedback,
       });
       const checked = check(output);
-      await log(usage, checked.rejected.length ? "partly_rejected" : "ok", checked.rejected.map((r) => r.reason).join("; "));
+      await log(checked.rejected.length ? "partly_rejected" : "ok", checked.rejected.map((r) => r.reason).join("; "), usage);
       return { ...checked, output };
     } catch (error) {
-      if (error instanceof AiError && error.usage) await log(error.usage, "failed", error.message);
+      // Failed requests count too: they still use up the vendor's quota.
+      if (error instanceof AiError) await log("failed", error.message, error.usage);
       throw error;
     }
   };

@@ -28,7 +28,7 @@ Deployment happens in M0, so problems appear early.
 5. One test and a CI workflow.
 6. Deploy to Vercel and Render.
 
-You will need free GitHub, Vercel, Render and MongoDB Atlas accounts. A Claude Console account with a small spending limit is needed by week 9.
+You will need free GitHub, Vercel, Render and MongoDB Atlas accounts. A free Google AI Studio API key is needed by week 9.
 
 ## 3. How each task runs
 

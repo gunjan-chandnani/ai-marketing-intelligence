@@ -157,8 +157,10 @@ export function Layout() {
           </select>
         )}
         <div className="ml-auto flex items-center gap-2">
-          <span className="hidden sm:block" title={me.aiEnabled ? "A Claude API key is configured" : "No API key: text comes from fixed rules"}>
-            <Badge tone={me.aiEnabled ? "accent" : "neutral"}>{me.aiEnabled ? "Claude connected" : "Rule-based mode"}</Badge>
+          <span className="hidden sm:block" title={me.ai ? (me.ai.sampleOnly ? "Used for sample clients only" : "Used for all clients") : "Text comes from fixed rules"}>
+            <Badge tone={me.ai ? "accent" : "neutral"}>
+              {me.ai ? `${me.ai.name} ${me.ai.sampleOnly ? "· sample data only" : "connected"}` : "Rule-based mode"}
+            </Badge>
           </span>
           <ThemeToggle />
         </div>

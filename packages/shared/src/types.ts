@@ -5,7 +5,8 @@ export interface Me {
   user: { name: string; email: string };
   organization: { name: string };
   readOnly: boolean;
-  aiEnabled: boolean;
+  /** null when AI is off. `sampleOnly` means real clients' data is never sent to the vendor. */
+  ai: { name: string; sampleOnly: boolean } | null;
 }
 
 export interface MetricValue {

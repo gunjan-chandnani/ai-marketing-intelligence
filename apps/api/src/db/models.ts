@@ -171,7 +171,6 @@ const aiRunSchema = new Schema(
     promptVersion: String,
     inputTokens: Number,
     outputTokens: Number,
-    costUsd: Number,
     latencyMs: Number,
     status: String,
     detail: String,

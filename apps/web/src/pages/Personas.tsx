@@ -3,7 +3,7 @@ import { Sparkles, Trash2, Users } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { CHANNEL_LABELS, formatDate, type Persona, type PersonaPoint } from "@ami/shared";
-import { useClient, useMe } from "../app/context";
+import { useClient, useClientAi, useMe } from "../app/context";
 import { JobStatus, useJob } from "../components/jobs";
 import { Badge, Button, Card, Empty, ErrorNote, EvidenceTag, GeneratedBy, Modal, PageHeader, Skeleton } from "../components/ui";
 import { api } from "../lib/api";
@@ -114,7 +114,8 @@ function PersonaCard({ persona, onRemove }: { persona: Persona; onRemove?: () =>
 
 export function Personas() {
   const client = useClient();
-  const { readOnly, aiEnabled } = useMe();
+  const { readOnly } = useMe();
+  const ai = useClientAi();
   const queryClient = useQueryClient();
   const base = `/clients/${client.id}/personas`;
   const job = useJob(client.id, "personas", ["personas"]);
@@ -148,9 +149,9 @@ export function Personas() {
       <PageHeader
         title="Customer personas"
         description={
-          aiEnabled
+          ai.name
             ? "Drafts from the business profile, recorded statements and channel performance."
-            : "No Claude API key is configured, so only a basic outline can be generated."
+            : `${ai.why}, so only a basic outline can be generated.`
         }
         actions={button}
       />
@@ -166,7 +167,7 @@ export function Personas() {
           </span>
         </p>
       </div>
-      <JobStatus job={job} working={aiEnabled ? "Claude is drafting personas. This can take a minute or two." : "Building an outline."}>
+      <JobStatus job={job} working={ai.name ? `${ai.name} is drafting personas. This can take a minute or two.` : "Building an outline."}>
         {(result) => (
           <p>
             {result.created} persona{result.created === 1 ? "" : "s"} created.

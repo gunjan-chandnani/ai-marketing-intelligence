@@ -7,7 +7,7 @@ import mongoose from "mongoose";
 import { config } from "./config.ts";
 import { ApiError, notFound } from "./lib/http.ts";
 import { requireAuth, requireClient } from "./middleware/auth.ts";
-import { monthlyAiSpend } from "./modules/ai-task.ts";
+import { monthlyAiRequests } from "./modules/ai-task.ts";
 import { analyticsRouter } from "./modules/analytics.ts";
 import { authRouter } from "./modules/auth.ts";
 import { clientRouter, clientsRouter } from "./modules/clients.ts";
@@ -17,7 +17,7 @@ import { jobsRouter } from "./modules/jobs.ts";
 import { personasRouter } from "./modules/personas.ts";
 import { reportsRouter } from "./modules/reports.ts";
 
-export function createApp({ aiEnabled }: { aiEnabled: boolean }) {
+export function createApp({ aiName }: { aiName: string | null }) {
   const app = express();
   if (config.production) app.set("trust proxy", config.TRUST_PROXY_HOPS);
   app.use(helmet());
@@ -49,11 +49,11 @@ export function createApp({ aiEnabled }: { aiEnabled: boolean }) {
     }),
   );
 
-  api.use("/auth", authRouter(aiEnabled));
+  api.use("/auth", authRouter(aiName));
   api.use(requireAuth);
   api.use(rateLimit({ windowMs: 60_000, limit: 300, skip: () => config.test }));
   api.get("/usage/ai", async (_req, res) => {
-    res.json({ spentUsd: await monthlyAiSpend(res.locals.auth.orgId), budgetUsd: config.AI_MONTHLY_BUDGET_USD });
+    res.json({ requests: await monthlyAiRequests(res.locals.auth.orgId), limit: config.AI_MONTHLY_REQUEST_LIMIT });
   });
   api.use("/clients", clientsRouter);
 

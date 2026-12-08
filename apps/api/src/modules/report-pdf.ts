@@ -118,7 +118,7 @@ export function renderReportPdf(report: Report): Promise<Buffer> {
   write([report.client.industry, report.client.locations].filter(Boolean).join(" · "), 10, MUTED);
   write(report.title, 12, INK, "bold");
   write(
-    `${report.generatedBy === "ai" ? "Commentary written by Claude and checked against the evidence" : "Rule-based commentary (no AI used)"}. ` +
+    `${report.generatedBy === "ai" ? "Commentary written by AI and checked against the evidence" : "Rule-based commentary (no AI used)"}. ` +
       `Created ${formatDate(report.createdAt.slice(0, 10))}. Every figure is calculated from imported campaign data. ` +
       `Spend ${report.client.spendIncludesTax ? "includes" : "excludes"} tax.`,
     8.5,

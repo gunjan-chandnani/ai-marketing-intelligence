@@ -19,5 +19,5 @@ services:
         sync: false
       - key: APP_ORIGIN
         sync: false
-      - key: ANTHROPIC_API_KEY
+      - key: GEMINI_API_KEY
         sync: false

@@ -21,7 +21,7 @@ function startSession(req: Request, data: { userId: string; orgId: string; readO
   });
 }
 
-export function authRouter(aiEnabled: boolean) {
+export function authRouter(aiName: string | null) {
   const router = Router();
   const limiter = rateLimit({ windowMs: 15 * 60_000, limit: 30, skip: () => config.test });
 
@@ -71,7 +71,7 @@ export function authRouter(aiEnabled: boolean) {
       user: { name: user.name!, email: user.email },
       organization: { name: org.name },
       readOnly: Boolean(readOnly),
-      aiEnabled,
+      ai: aiName ? { name: aiName, sampleOnly: config.AI_CLIENT_DATA === "sample" } : null,
     };
     res.json(me);
   });

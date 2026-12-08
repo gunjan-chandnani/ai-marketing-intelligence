@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { formatDate, type Report as ReportDto, type ReportSummary, type Verdict } from "@ami/shared";
-import { AiError, type Generator } from "../ai/claude.ts";
+import { AiError, type Generator } from "../ai/types.ts";
 import { REPORT_PROMPT } from "../ai/prompts.ts";
 import { ruleReport } from "../ai/rules.ts";
 import { Client, Decision, Recommendation, Report, type ClientDoc } from "../db/models.ts";

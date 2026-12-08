@@ -1,5 +1,5 @@
 import { formatDate, METRICS } from "@ami/shared";
-import type { Generator } from "../ai/claude.ts";
+import type { Generator } from "../ai/types.ts";
 import { ADVISOR_PROMPT } from "../ai/prompts.ts";
 import { ruleAdvice } from "../ai/rules.ts";
 import { Client, Decision, Recommendation, type ClientDoc } from "../db/models.ts";
