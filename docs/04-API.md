@@ -14,6 +14,7 @@ Base path: `/api/v1`. JSON in and out. A CSV is sent as text inside JSON.
 | Dates | `?from=YYYY-MM-DD&to=YYYY-MM-DD` | Same meaning everywhere |
 | Money | Integer paise; the UI formats it | No rounding drift |
 | Slow work | `202 { jobId }`, then poll the job | Web requests stay short |
+| Caching | `Cache-Control: no-store` on every response except `/health` | Responses are private to a session |
 
 Error shape:
 ```json

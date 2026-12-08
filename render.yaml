@@ -3,6 +3,8 @@ services:
     name: ami-api
     runtime: node
     plan: free
+    # Cannot be changed after the service is created.
+    region: singapore
     buildCommand: npm ci
     startCommand: npm start
     healthCheckPath: /api/v1/health
@@ -13,11 +15,16 @@ services:
         value: "22"
       - key: TRUST_PROXY_HOPS
         value: "2"
+      # AI stays off for the public site: anyone can register, and they would share the Gemini quota.
+      # Change it here, not only in the dashboard, so a later Blueprint sync does not undo it.
+      - key: AI_PROVIDER
+        value: none
       - key: SESSION_SECRET
         generateValue: true
       - key: MONGODB_URI
         sync: false
       - key: APP_ORIGIN
         sync: false
+      # Not used while AI_PROVIDER is none.
       - key: GEMINI_API_KEY
         sync: false

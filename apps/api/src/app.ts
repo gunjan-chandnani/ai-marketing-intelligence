@@ -27,6 +27,12 @@ export function createApp({ aiName }: { aiName: string | null }) {
     res.json({ ok: mongoose.connection.readyState === 1 });
   });
 
+  // Everything below is private to a session, so no browser or proxy may keep a copy.
+  api.use((_req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    next();
+  });
+
   // Writes must be same-origin JSON. A cross-site form can send neither.
   api.use((req, _res, next) => {
     if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();

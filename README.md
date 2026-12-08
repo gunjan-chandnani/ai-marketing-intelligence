@@ -137,9 +137,17 @@ TypeScript · React · Tailwind · Recharts · Node · Express · MongoDB · Gem
 
 Configuration is included; the app has not been deployed yet.
 
-1. **MongoDB Atlas:** create a cluster and copy its connection string.
-2. **Render:** create a Blueprint from `render.yaml`; set `MONGODB_URI`, `APP_ORIGIN` (your Vercel URL) and, for AI, `GEMINI_API_KEY`.
-3. **Vercel:** put the Render URL in `vercel.json`, then import the repository.
+1. **MongoDB Atlas:** create a cluster near Singapore, a database user, and copy the connection string (include a database name).
+2. **Render:** create a Blueprint from `render.yaml`. Enter `MONGODB_URI` and `APP_ORIGIN` (use any `https://` placeholder until
+   step 4). Allow Render's outbound IP ranges in Atlas.
+3. **Vercel:** in `vercel.json`, replace `YOUR-RENDER-SERVICE` with the name in your Render address, commit and push. Then import
+   the repository, keeping the repository root as the Root Directory.
+4. **Render:** set `APP_ORIGIN` to the exact Vercel address, with no trailing slash.
+
+**Until step 3 is done, the deployed site cannot reach its API:** the address in `vercel.json` is a placeholder.
+
+AI is off on the deployed site (`AI_PROVIDER: none` in `render.yaml`), so text is rule-based and no Gemini key is needed.
+Anyone can register, and visitors would share your Gemini quota, so restrict access before turning it on.
 
 ## Not built yet
 

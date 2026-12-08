@@ -30,6 +30,19 @@ describe("authentication", () => {
     await owner.post("/api/v1/clients").type("form").send("name=X").expect(415);
   });
 
+  it("forbids caching of anything tied to a session, including errors and PDF downloads", async () => {
+    const visitor = request.agent(app);
+    const responses = [await visitor.get("/api/v1/auth/me").expect(401), await visitor.get("/api/v1/clients").expect(401)];
+    responses.push(await visitor.post("/api/v1/auth/demo").send({}).expect(200));
+    responses.push(await visitor.get("/api/v1/auth/me").expect(200));
+    const clients = await visitor.get("/api/v1/clients").expect(200);
+    const reports = `/api/v1/clients/${clients.body[0].id}/reports`;
+    const list = await visitor.get(reports).expect(200);
+    responses.push(clients, list, await visitor.get(`${reports}/${list.body[0].id}/pdf`).expect(200));
+    responses.push(await visitor.post("/api/v1/clients").send({}).expect(403));
+    for (const response of responses) expect(response.headers["cache-control"]).toBe("no-store");
+  });
+
   it("gives the same answer for a wrong password and an unknown email", async () => {
     const wrong = await request(app).post("/api/v1/auth/login").send({ email: "owner@example.com", password: "nope" }).expect(401);
     const unknown = await request(app).post("/api/v1/auth/login").send({ email: "no@example.com", password: "nope" }).expect(401);
