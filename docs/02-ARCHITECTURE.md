@@ -80,7 +80,7 @@ ai-marketing-intelligence/
 └─ .github/workflows/       lint, type check, test
 ```
 
-Modules are organised **by feature**, so one change stays mostly in one folder. `domain/` is separate because it is your most valuable and most testable code.
+Modules are organised **by feature**, so one change stays mostly in one folder. `domain/` is separate because it is the most valuable and most testable code.
 
 Tooling: npm workspaces (already installed with Node), Vite, Vitest, Supertest, Playwright, ESLint, Prettier.
 
@@ -109,7 +109,7 @@ The validator checks: output matches the schema, every cited ID exists, the supp
 **Ranking** uses spend at stake, then strength, then effort. Effort is an AI estimate and is labelled as one.
 
 ### Model settings
-- Provider chosen by `AI_PROVIDER`; default model `gemini-3.8-flash`, set by `AI_MODEL`.
+- Provider chosen by `AI_PROVIDER`; default model `gemini-3.5-flash-lite` at `low` effort, set by `AI_MODEL` and `AI_EFFORT`.
 - Structured output validated with Zod, whatever the vendor promises.
 - Finish reason checked before reading output.
 - Every request is logged with tokens and counted against a monthly limit.

@@ -119,7 +119,7 @@ describe("provider choice", () => {
     config.GEMINI_API_KEY = undefined;
     expect(createProvider()).toBeNull();
     config.GEMINI_API_KEY = "k";
-    expect(createProvider()).toMatchObject({ name: "Gemini", model: "gemini-3.8-flash" });
+    expect(createProvider()).toMatchObject({ name: "Gemini", model: "gemini-3.5-flash-lite" });
     config.AI_PROVIDER = "none";
     expect(createProvider()).toBeNull();
   });

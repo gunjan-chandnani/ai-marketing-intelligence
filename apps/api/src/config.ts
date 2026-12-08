@@ -12,8 +12,8 @@ const env = z
     /** Which AI vendor writes advice, personas and reports. "none" turns AI off. */
     AI_PROVIDER: z.enum(["gemini", "none"]).default("gemini"),
     GEMINI_API_KEY: z.string().optional(),
-    AI_MODEL: z.string().default("gemini-3.8-flash"),
-    AI_EFFORT: z.enum(["low", "medium", "high"]).default("medium"),
+    AI_MODEL: z.string().default("gemini-3.5-flash-lite"),
+    AI_EFFORT: z.enum(["low", "medium", "high"]).default("low"),
     /**
      * "sample": only sample clients' data is sent to the vendor. "all": real clients too.
      * Free tiers may use submitted data for training, so "sample" is the default.

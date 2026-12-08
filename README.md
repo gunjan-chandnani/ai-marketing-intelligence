@@ -71,8 +71,8 @@ Without a key the product still works: text comes from fixed rules and is labell
 | Setting | Default | Purpose |
 |---|---|---|
 | `AI_PROVIDER` | `gemini` | `gemini`, or `none` to turn AI off |
-| `AI_MODEL` | `gemini-3.8-flash` | Model used for all three features |
-| `AI_EFFORT` | `medium` | How hard the model thinks: `low`, `medium`, `high` |
+| `AI_MODEL` | `gemini-3.5-flash-lite` | Model used for all three features |
+| `AI_EFFORT` | `low` | How hard the model thinks: `low`, `medium`, `high` |
 | `AI_CLIENT_DATA` | `sample` | Whose data may be sent: `sample` clients only, or `all` |
 | `AI_MONTHLY_REQUEST_LIMIT` | `200` | Monthly requests per agency |
 
@@ -88,7 +88,7 @@ Don't import real data into a sample client. The terms also require paid service
 the EEA, UK or Switzerland.
 
 Free-tier request limits vary by model and are shown in
-[AI Studio](https://aistudio.google.com/rate-limit). Other free models, such as `gemini-3.5-flash-lite`, can be
+[AI Studio](https://aistudio.google.com/rate-limit). Other models, such as `gemini-3.8-flash`, can be
 selected with `AI_MODEL`.
 
 ### Use a different AI provider

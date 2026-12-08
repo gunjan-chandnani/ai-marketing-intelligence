@@ -1,5 +1,7 @@
 # 0002: Claude integration, personas and reports
 
+Historical note: Claude has since been replaced by Gemini ([0003](0003-gemini-provider.md)). The evidence design still applies.
+
 ## Decisions
 
 | Decision | Reason | Cost of this choice |
@@ -23,8 +25,7 @@
 - Dismissed recommendations reappeared on the next analysis.
 - Recommendations could be listed out of rank order.
 
-## Not verified
+## Not verified when written
 
-- No call has been made to the live Claude API. Run `npm run ai:smoke` with a key, read the output, and adjust
-  `apps/api/src/ai/prompts.ts` if the writing is generic or often rejected (change `PROMPT_VERSION` when you do).
+- No call had been made to the live Claude API.
 - Deployment and the CI workflow have not run.

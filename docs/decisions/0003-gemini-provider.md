@@ -6,7 +6,7 @@ Date: December 2026. Replaces the vendor choice in 0002; its evidence design is 
 
 | Decision | Reason | Cost of this choice |
 |---|---|---|
-| Google Gemini free tier, `gemini-3.8-flash` | No spend. Stable (not preview), free of charge, supports structured JSON output | Request limits, and the data terms below. Writing quality has not been compared with other models |
+| Google Gemini free tier, `gemini-3.5-flash-lite` at `low` effort | No spend, supports structured JSON output, and a far larger free daily allowance than `gemini-3.8-flash`, the first default | Request limits, and the data terms below. Writing quality has not been compared between models |
 | Call the REST API with `fetch`, no vendor SDK | One request shape is needed; the adapter stays small and easy to test | New API features need hand-written fields |
 | `generateContent`, not the newer Interactions API | Stateless and still supported | Google recommends Interactions for new code, so this may need to move |
 | Only sample clients' data is sent by default | Unpaid terms allow training and human review, and forbid confidential or personal data | Real clients get rule-based text until the operator opts in |
@@ -15,15 +15,17 @@ Date: December 2026. Replaces the vendor choice in 0002; its evidence design is 
 
 ## Live verification
 
-Checked with `npm run ai:smoke` on the synthetic sample client in December 2026, over two runs.
+In December 2026, all three features passed `npm run ai:smoke` on the synthetic sample client, using
+`gemini-3.5-flash-lite` at `low` effort:
 
-- **Customer personas: worked once.** Two personas were created and none were rejected by the evidence checks.
-  The second run failed with HTTP 503 (service unavailable).
-- **Growth advisor: not verified.** No successful live answer. One failure was confirmed as the 180-second time
-  limit; the other run's cause was not recorded.
-- **Intelligence report: not verified.** No successful live answer. It failed once with HTTP 503; the other run's
-  cause was not recorded.
+- Growth advisor
+- Customer personas
+- Intelligence report
 
-The tests simulate Gemini's responses, so they show how answers and errors are handled, not that the live service
-will answer. Run `npm run ai:smoke` again to verify the other two features and to judge the writing. If you change
-a prompt, change `PROMPT_VERSION`.
+Earlier runs with `gemini-3.8-flash` at `medium` effort were unreliable: personas succeeded once, and other requests
+ended in HTTP 503 (service unavailable) or the 180-second time limit. The free tier then allowed that model 20
+requests a day in this project, against 500 for `gemini-3.5-flash-lite`. Google sets these limits and can change them.
+
+A smoke test shows that the live service accepted the requests and answered in the expected form. It does not
+measure writing quality or how reliably the service answers. The automated tests simulate Gemini's responses.
+If you change a prompt, change `PROMPT_VERSION`.

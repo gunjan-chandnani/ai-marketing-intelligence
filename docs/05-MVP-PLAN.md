@@ -1,11 +1,13 @@
 # MVP Development Plan
 
+This is the original plan. What was actually built is recorded in the [decision notes](decisions/).
+
 **Pace:** 10 to 12 hours a week. **Length:** 14 weeks, about 140 to 170 hours.
 Starting in mid-December 2026 with no breaks, this ends around late March 2027. Treat it as an estimate and recheck after week 3.
 
 ## 1. Milestones
 
-| # | Weeks | Build | Done when | Engineering you learn | Marketing you learn |
+| # | Weeks | Build | Done when | Engineering focus | Marketing focus |
 |---|---|---|---|---|---|
 | M0 | 1 | Workspaces, TypeScript, lint, tests, CI, first deploy | A push runs checks; live page calls live API | Monorepo, CI/CD | |
 | M1 | 2–3 | Auth, organisations, tenancy middleware, app shell, design tokens | Isolation test passes | Sessions, hashing, authorisation | How agencies organise clients |
@@ -28,17 +30,17 @@ Deployment happens in M0, so problems appear early.
 5. One test and a CI workflow.
 6. Deploy to Vercel and Render.
 
-You will need free GitHub, Vercel, Render and MongoDB Atlas accounts. A free Google AI Studio API key is needed by week 9.
+Required accounts: GitHub, Vercel, Render and MongoDB Atlas (free tiers). A free Google AI Studio API key is needed by week 9.
 
-## 3. How each task runs
+## 3. Development workflow
 
-1. I explain the concept and the marketing reason.
-2. You decide any real trade-off.
-3. We build a small slice: database, API, screen, test.
-4. You make one change yourself or explain it back.
-5. We commit, and record notable choices in `docs/decisions/`.
+1. State the technical approach and the marketing need it serves.
+2. Settle any significant trade-off.
+3. Build a small slice: database, API, screen, test.
+4. Review the change.
+5. Commit, and record notable choices in `docs/decisions/`.
 
-You write the metrics engine, tenancy check and outcome evaluator, with my review. These are what interviewers are likely to ask about.
+The metrics engine, tenancy check and outcome evaluator get the closest review, because errors there affect every result.
 
 ## 4. If time runs short
 
