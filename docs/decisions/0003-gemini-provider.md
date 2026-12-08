@@ -13,8 +13,17 @@ Date: December 2026. Replaces the vendor choice in 0002; its evidence design is 
 | Request limit instead of a dollar budget | Free requests have no price, and the app can't know whether a key is billed | It does not cap money if billing is enabled |
 | Claude adapter and SDK removed | Asked to replace the dependency | Restoring it means writing a new adapter; the old one is in git history (commit 0e02919) |
 
-## Not verified
+## Live verification
 
-No request has been sent to Gemini. The request format follows Google's published API definition, and the tests
-simulate the responses. Run `npm run ai:smoke` with a free key to confirm the live API accepts it and to judge
-the writing. If you change a prompt, change `PROMPT_VERSION`.
+Checked with `npm run ai:smoke` on the synthetic sample client in December 2026, over two runs.
+
+- **Customer personas: worked once.** Two personas were created and none were rejected by the evidence checks.
+  The second run failed with HTTP 503 (service unavailable).
+- **Growth advisor: not verified.** No successful live answer. One failure was confirmed as the 180-second time
+  limit; the other run's cause was not recorded.
+- **Intelligence report: not verified.** No successful live answer. It failed once with HTTP 503; the other run's
+  cause was not recorded.
+
+The tests simulate Gemini's responses, so they show how answers and errors are handled, not that the live service
+will answer. Run `npm run ai:smoke` again to verify the other two features and to judge the writing. If you change
+a prompt, change `PROMPT_VERSION`.

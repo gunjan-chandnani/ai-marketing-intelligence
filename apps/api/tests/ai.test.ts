@@ -2,7 +2,8 @@
  * The AI features end to end through the real Gemini adapter. Only the network is replaced:
  * a fake `fetch` returns responses in the shape of Gemini's REST API. No call leaves the machine.
  */
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { inspect } from "node:util";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createProvider } from "../src/ai/index.ts";
 import { geminiProvider } from "../src/ai/providers/gemini.ts";
 import { config } from "../src/config.ts";
@@ -206,7 +207,9 @@ describe("advisor", () => {
     [[403], undefined, "The Gemini API key is not allowed to use this model", 1],
     [[404], undefined, "The Gemini model was not found. Check AI_MODEL", 1],
     [[429, 429, 429], undefined, "Gemini's usage limit was reached. Try again later", 3],
-    [[503, 503, 503], undefined, "The Gemini API request failed. Try again shortly", 3],
+    [[401], undefined, "The Gemini API key was rejected", 1],
+    [[500, 500, 500], undefined, "The Gemini API request failed. Try again shortly", 3],
+    [[503, 503, 503], undefined, "Gemini is temporarily unavailable or overloaded. Try again in a few minutes", 3],
   ])("explains HTTP %j without leaking details, and keeps earlier advice", async (statuses, errorBody, message, requests) => {
     const fake = fakeGemini(() => "", { statuses, errorBody });
     const { client, job } = await run("advisor", fake);
@@ -226,6 +229,49 @@ describe("advisor", () => {
     const offline = geminiProvider({ apiKey: "k", model: "m", effort: "low", fetch: () => Promise.reject(new Error("ENOTFOUND")) });
     const { job } = await run("advisor", { generator: offline, sent: [] });
     expect(job.error).toBe("Could not reach the Gemini API. Check the connection and try again");
+  });
+
+  it("recovers from a passing 503", async () => {
+    const fake = fakeGemini(advice("It brings no leads."), { statuses: [503, 503] });
+    const { job } = await run("advisor", fake);
+    expect(fake.sent).toHaveLength(3);
+    expect(job.result.created).toBe(1);
+  });
+
+  const timeout = "Gemini took too long to answer, so the request timed out. Try again later";
+
+  it("reports a timeout as a timeout, without retrying it", async () => {
+    let calls = 0;
+    // Never answers; fails only when the adapter's own time limit aborts the request.
+    const silent = (_url: unknown, init?: RequestInit) => {
+      calls++;
+      return new Promise<Response>((_resolve, reject) => {
+        init!.signal!.addEventListener("abort", () => reject(init!.signal!.reason));
+      });
+    };
+    const slow = geminiProvider({ apiKey: "k", model: "m", effort: "low", fetch: silent, timeoutMs: 20, retryDelaysMs: [0, 0] });
+    const { job } = await run("advisor", { generator: slow, sent: [] });
+    expect(job).toMatchObject({ status: "failed", error: timeout });
+    expect(calls).toBe(1);
+  });
+
+  it("reports a timeout that happens while the answer is being read", async () => {
+    const body = new ReadableStream({ start: (c) => c.error(new DOMException("aborted", "TimeoutError")) });
+    const stalled = geminiProvider({ apiKey: "k", model: "m", effort: "low", fetch: async () => new Response(body) });
+    const { job } = await run("advisor", { generator: stalled, sent: [] });
+    expect(job.error).toBe(timeout);
+  });
+
+  it("keeps the key and the vendor's response out of the logs", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    await run("advisor", fakeGemini(() => "", { statuses: [503, 503, 503] }));
+    const offline = geminiProvider({ apiKey: "test-key", model: "m", effort: "low", fetch: () => Promise.reject(new Error("test-key")) });
+    await run("advisor", { generator: offline, sent: [] });
+    const logged = inspect(log.mock.calls, { depth: 10 });
+    log.mockRestore();
+    expect(logged).toContain("temporarily unavailable");
+    expect(logged).not.toContain("test-key");
+    expect(logged).not.toContain("secret detail");
   });
 
   it("stops before calling once the monthly request limit is reached", async () => {

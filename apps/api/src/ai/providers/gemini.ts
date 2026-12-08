@@ -20,7 +20,11 @@ export interface GeminiOptions {
   effort: "low" | "medium" | "high";
   fetch?: typeof globalThis.fetch;
   retryDelaysMs?: number[];
+  timeoutMs?: number;
 }
+
+const timedOut = (error: unknown) => error instanceof Error && error.name === "TimeoutError";
+const TIMEOUT_MESSAGE = "Gemini took too long to answer, so the request timed out. Try again later";
 
 async function failureMessage(response: Response): Promise<string> {
   const body = await response.text().catch(() => "");
@@ -30,6 +34,7 @@ async function failureMessage(response: Response): Promise<string> {
   if (response.status === 403) return "The Gemini API key is not allowed to use this model";
   if (response.status === 404) return "The Gemini model was not found. Check AI_MODEL";
   if (response.status === 429) return "Gemini's usage limit was reached. Try again later";
+  if (response.status === 503) return "Gemini is temporarily unavailable or overloaded. Try again in a few minutes";
   return "The Gemini API request failed. Try again shortly";
 }
 
@@ -46,14 +51,16 @@ export function geminiProvider(options: GeminiOptions): Provider {
           // The key goes in a header so it never appears in a URL or a log of URLs.
           headers: { "Content-Type": "application/json", "x-goog-api-key": options.apiKey },
           body: JSON.stringify(body),
-          signal: AbortSignal.timeout(TIMEOUT_MS),
+          signal: AbortSignal.timeout(options.timeoutMs ?? TIMEOUT_MS),
         });
-      } catch {
-        throw new AiError("Could not reach the Gemini API. Check the connection and try again");
+      } catch (error) {
+        // The underlying error is deliberately dropped: only fixed text reaches users and logs.
+        throw new AiError(timedOut(error) ? TIMEOUT_MESSAGE : "Could not reach the Gemini API. Check the connection and try again");
       }
       if (response.ok) {
-        return (await response.json().catch(() => {
-          throw new AiError("Gemini returned an unreadable answer");
+        // The time limit also covers reading the answer, which can run out after the headers arrive.
+        return (await response.json().catch((error: unknown) => {
+          throw new AiError(timedOut(error) ? TIMEOUT_MESSAGE : "Gemini returned an unreadable answer");
         })) as GeminiResponse;
       }
       const retryable = response.status === 429 || response.status >= 500;
